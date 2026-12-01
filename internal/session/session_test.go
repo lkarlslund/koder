@@ -1147,3 +1147,43 @@ func TestChildIdleReportFollowsExitsThatWereNotReported(t *testing.T) {
 		t.Fatal("no idle report")
 	}
 }
+
+// A subscriber that has stopped reading misses events instead of blocking
+// the session: it can still unsubscribe and others can still subscribe.
+// A blocked send once held the lock that a finished WebSocket needed to
+// unsubscribe, which left every new browser connection hydrating forever.
+func TestStalledSubscriberDoesNotBlockSession(t *testing.T) {
+	owner := &Session{}
+	_, unsubStalled := owner.Subscribe()
+	live, unsubLive := owner.Subscribe()
+
+	emitted := make(chan struct{})
+	go func() {
+		for range 1000 {
+			owner.emit(Event{Kind: EventChatChanged})
+		}
+		close(emitted)
+	}()
+	select {
+	case <-emitted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("emit blocked on a subscriber that stopped reading")
+	}
+	if len(live) == 0 {
+		t.Fatal("the live subscriber got no events")
+	}
+
+	done := make(chan struct{})
+	go func() {
+		unsubStalled()
+		unsubLive()
+		_, unsub := owner.Subscribe()
+		unsub()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("unsubscribe or subscribe blocked")
+	}
+}

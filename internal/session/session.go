@@ -429,6 +429,10 @@ func (s *Session) Subscribe() (<-chan Event, func()) {
 	return ch, unsub
 }
 
+// emit offers event to every subscriber. A subscriber whose buffer is full
+// misses it rather than holding subsMu: a blocked send here once stopped a
+// finished WebSocket from unsubscribing, and with it every new connection
+// and shutdown.
 func (s *Session) emit(event Event) {
 	if s == nil {
 		return
@@ -436,7 +440,10 @@ func (s *Session) emit(event Event) {
 	s.subsMu.Lock()
 	defer s.subsMu.Unlock()
 	for _, ch := range s.subs {
-		ch <- event
+		select {
+		case ch <- event:
+		default:
+		}
 	}
 }
 
