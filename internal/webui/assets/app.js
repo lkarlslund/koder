@@ -4928,9 +4928,9 @@ function timeoutLabel(value) {
           return 'Output from terminal process';
         },
         copyExecProcessOutput() {
-          const output = this.execProcessModalOutput();
-          if (!navigator.clipboard || !output) return;
-          navigator.clipboard.writeText(output).then(() => this.showToast('Copied process output')).catch(() => this.showToast('Could not copy process output'));
+          const process = this.execProcessModalProcess();
+          const output = process ? (process.output || process.Output || this.execProcessModalStream().map(entry => entry.text).join('')) : '';
+          return this.copyText(output, 'Copied process output');
         },
         terminateExecProcess(process) {
           const processID = this.execProcessID(process);

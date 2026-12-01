@@ -358,6 +358,18 @@
     .tool-command-output { border: 1px solid var(--bs-border-color); border-radius: .35rem; overflow: hidden; }
     .tool-command-output-body { margin: 0; max-height: min(38vh, 22rem); overflow: auto; padding: .75rem; background: #0d1117; color: #c9d1d9; font-family: var(--bs-font-monospace); font-size: .82rem; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
     .exec-process-console-output { max-height: min(56vh, 34rem); user-select: text; }
+    /* Command and output each scroll on their own; a large output gives up
+       space before the command does. */
+    .tool-command-modal.tool-command-modal-split { width: min(94vw, 1100px); max-height: 92dvh; }
+    .tool-command-modal-split .tool-command-modal-body { display: flex; flex-direction: column; }
+    .tool-command-modal-split .tool-command-meta { flex: 0 0 auto; }
+    .tool-command-block { position: relative; flex: 0 0 auto; max-height: min(28vh, 16rem); display: flex; flex-direction: column; }
+    .tool-command-block .tool-command-full { flex: 1 1 auto; min-height: 0; overflow: auto; padding-right: 3rem; }
+    .tool-command-modal-split .tool-command-output { flex: 0 1 auto; min-height: 10rem; display: flex; flex-direction: column; }
+    .tool-command-modal-split .tool-command-output-body { flex: 1 1 auto; min-height: 0; max-height: none; overflow: auto; }
+    .tool-command-modal-split .tool-result-header { flex: 0 0 auto; }
+    .tool-command-output-copy { --bs-btn-padding-y: .05rem; --bs-btn-padding-x: .35rem; --bs-btn-font-size: .75rem; }
+    .tool-command-full, .tool-command-output-body { scrollbar-width: thin; scrollbar-color: #6e7681 transparent; }
     .exec-process-console-input { color: #79c0ff; background: rgba(56, 139, 253, .18); border-radius: .15rem; }
     .exec-process-console-stderr { color: #ff9b93; background: rgba(248, 81, 73, .14); }
     .exec-process-console-legends { display: inline-flex; align-items: center; gap: .65rem; }
@@ -749,8 +761,8 @@
 	@media (prefers-reduced-motion: reduce) { .settings-setup-pulse { animation: none; } }
     @media (max-width: 600px) {
       /* The large dialogs fill the screen on a phone. */
-      .modal-backdrop-lite:has(> .settings-dialog, > .session-dialog, > .model-dialog) { padding: 0; }
-      .modal-backdrop-lite > .settings-dialog, .modal-backdrop-lite > .session-dialog, .modal-backdrop-lite > .model-dialog { width: 100%; height: 100%; max-height: none; border: 0 !important; border-radius: 0 !important; padding-bottom: env(safe-area-inset-bottom, 0px); }
+      .modal-backdrop-lite:has(> .settings-dialog, > .session-dialog, > .model-dialog, > .tool-command-modal-split) { padding: 0; }
+      .modal-backdrop-lite > .settings-dialog, .modal-backdrop-lite > .session-dialog, .modal-backdrop-lite > .model-dialog, .modal-backdrop-lite > .tool-command-modal-split { width: 100%; height: 100dvh; max-height: none; border: 0 !important; border-radius: 0 !important; padding-bottom: env(safe-area-inset-bottom, 0px); }
       .topbar-main > .fw-semibold { display: none; }
       .topbar-actions .badge.topbar-status { width: .65rem; height: .65rem; min-width: .65rem; padding: 0; font-size: 0; border-radius: 50%; align-self: center; }
       .topbar-actions > .restart-needed span { display: none; }

@@ -742,7 +742,7 @@
   </div>
 
   <div class="modal-backdrop-lite" x-show="execProcessModal.open" x-transition @click.self="closeExecProcessConsole()" @keydown.escape.window="closeExecProcessConsole()" style="display: none;">
-    <section class="tool-command-modal bg-body border rounded shadow">
+    <section class="tool-command-modal tool-command-modal-split bg-body border rounded shadow">
       <header class="d-flex align-items-center justify-content-between gap-3 p-3 border-bottom">
         <div class="min-w-0">
           <div class="fw-semibold"><i class="bi bi-terminal me-1"></i> Process console</div>
@@ -750,7 +750,6 @@
         </div>
         <div class="d-flex align-items-center gap-2">
           <button type="button" class="btn btn-sm btn-outline-danger" title="Stop process" x-show="execProcessModalProcess() && execProcessTerminable(execProcessModalProcess())" @click="terminateExecProcess(execProcessModalProcess())"><i class="bi bi-stop-circle me-1"></i>Stop</button>
-          <button type="button" class="btn btn-sm btn-outline-secondary" title="Copy output" @click="copyExecProcessOutput()"><i class="bi bi-copy"></i></button>
           <button type="button" class="btn btn-sm btn-outline-secondary" title="Close" @click="closeExecProcessConsole()"><i class="bi bi-x-lg"></i></button>
         </div>
       </header>
@@ -763,11 +762,14 @@
             </div>
           </template>
         </div>
-        <pre class="tool-command-full" x-text="execProcessModalCommand()"></pre>
+        <div class="tool-command-block" x-show="execProcessModalCommand()">
+          <pre class="tool-command-full" x-text="execProcessModalCommand()"></pre>
+          <button type="button" class="btn btn-sm copy-output-overlay tool-command-copy" title="Copy command" data-copy-command @click="copyText(execProcessModalCommand(), 'Copied command')"><i class="bi bi-copy"></i><span class="visually-hidden">Copy command</span></button>
+        </div>
         <section class="tool-command-output">
           <div class="tool-result-header d-flex align-items-center justify-content-between gap-2">
             <span>Process I/O</span>
-            <span class="exec-process-console-legends"><span class="exec-process-console-legend"><span class="exec-process-console-stderr-swatch"></span> stderr</span><span class="exec-process-console-legend"><span class="exec-process-console-input-swatch"></span> Koder input</span></span>
+            <span class="d-inline-flex align-items-center gap-2"><span class="exec-process-console-legends"><span class="exec-process-console-legend"><span class="exec-process-console-stderr-swatch"></span> stderr</span><span class="exec-process-console-legend"><span class="exec-process-console-input-swatch"></span> Koder input</span></span><button type="button" class="btn btn-sm btn-outline-secondary tool-command-output-copy" title="Copy output" data-copy-output @click="copyExecProcessOutput()"><i class="bi bi-copy"></i><span class="visually-hidden">Copy output</span></button></span>
           </div>
           <div class="tool-command-output-body exec-process-console-output"><template x-for="(entry, index) in execProcessModalStream()" :key="index"><span :class="execProcessStreamClass(entry)" :title="execProcessStreamTitle(entry)" x-text="entry.text"></span></template><span x-show="execProcessModalStream().length === 0">No output or input yet</span></div>
         </section>
@@ -834,7 +836,7 @@
   </div>
 
   <div class="modal-backdrop-lite" x-show="toolInspector.open" x-transition @click.self="closeToolInspector()" @keydown.escape.window="closeToolInspector()" style="display: none;">
-    <section class="tool-command-modal tool-inspector bg-body border rounded shadow" role="dialog" aria-modal="true" aria-label="Tool call">
+    <section class="tool-command-modal tool-command-modal-split tool-inspector bg-body border rounded shadow" role="dialog" aria-modal="true" aria-label="Tool call">
       <header class="d-flex align-items-center justify-content-between gap-3 p-3 border-bottom">
         <div class="min-w-0">
           <div class="fw-semibold d-flex align-items-center gap-2 min-w-0">
@@ -856,11 +858,17 @@
           </template>
         </div>
         <template x-if="toolInspector.command">
-          <pre class="tool-command-full" x-text="toolInspector.command"></pre>
+          <div class="tool-command-block">
+            <pre class="tool-command-full" x-text="toolInspector.command"></pre>
+            <button type="button" class="btn btn-sm copy-output-overlay tool-command-copy" title="Copy command" data-copy-command @click="copyText(toolInspector.command, 'Copied command')"><i class="bi bi-copy"></i><span class="visually-hidden">Copy command</span></button>
+          </div>
         </template>
         <template x-if="toolInspector.output">
           <section class="tool-command-output">
-            <div class="tool-result-header">Output</div>
+            <div class="tool-result-header d-flex align-items-center justify-content-between gap-2">
+              <span>Output</span>
+              <button type="button" class="btn btn-sm btn-outline-secondary tool-command-output-copy" title="Copy output" data-copy-output @click="copyText(toolInspector.output, 'Copied output')"><i class="bi bi-copy"></i><span class="visually-hidden">Copy output</span></button>
+            </div>
             <pre class="tool-command-output-body" x-text="toolInspector.output"></pre>
           </section>
         </template>
