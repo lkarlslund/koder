@@ -2,6 +2,7 @@ package chatrole
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/lkarlslund/koder/internal/domain"
@@ -140,6 +141,16 @@ func (r Registry) Lookup(name Role) (Spec, bool) {
 	}
 	spec, ok := r.roles[name]
 	return spec, ok
+}
+
+// Names returns the registered role names in alphabetical order.
+func (r Registry) Names() []Role {
+	names := make([]Role, 0, len(r.roles))
+	for name := range r.roles {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
 }
 
 // SpecFor returns the registered role spec.

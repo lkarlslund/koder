@@ -2,6 +2,7 @@ package chattool
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -450,5 +451,45 @@ func TestIsolationSchemaAndValidation(t *testing.T) {
 	}
 	if _, err := (worktreesTool{}).NormalizeArgs(map[string]string{"worktree_action": "cleanup"}); err == nil {
 		t.Fatal("cleanup without chat accepted")
+	}
+}
+
+// A model that gets a start call wrong learns every mistake and the values
+// that would work from one error, as the calls below once failed five
+// times in a row on "profile is required".
+func TestStartErrorsNameEveryProblemAndTheValidProfiles(t *testing.T) {
+	for _, tc := range []struct {
+		args map[string]string
+		want []string
+	}{
+		{map[string]string{"title": "CTF", "message": "Solve challenges 27 to 30"},
+			[]string{"profile is required: one of execution, general, orchestrator, planning, standalone, voice", "put the child's task in objective; message is for queue"}},
+		{map[string]string{"profile": "laya", "message": "Solve them"},
+			[]string{`profile "laya" is not registered: use one of execution,`, "objective is required"}},
+		{map[string]string{"profile": "compaction", "objective": "Summarize"},
+			[]string{`profile "compaction" is not registered`}},
+	} {
+		_, err := (startTool{}).NormalizeArgs(tc.args)
+		if err == nil {
+			t.Fatalf("%v accepted", tc.args)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%v: error %q lacks %q", tc.args, err, want)
+			}
+		}
+	}
+	for _, kind := range []tools.ID{tools.Chats, tools.ChatStart} {
+		var schema struct {
+			Properties map[string]struct {
+				Enum []string `json:"enum"`
+			} `json:"properties"`
+		}
+		if err := json.Unmarshal([]byte(tools.Info(kind).Parameters), &schema); err != nil {
+			t.Fatalf("%s schema: %v", kind, err)
+		}
+		if got := strings.Join(schema.Properties["profile"].Enum, ","); got != "execution,general,orchestrator,planning,standalone,voice" {
+			t.Errorf("%s profile enum = %q", kind, got)
+		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -13,6 +14,12 @@ import (
 	"github.com/lkarlslund/koder/internal/id"
 	"github.com/lkarlslund/koder/internal/tools"
 )
+
+// profileEnumJSON lists the child chat profiles for the tool schemas.
+var profileEnumJSON = func() string {
+	data, _ := json.Marshal(childProfiles())
+	return string(data)
+}()
 
 func init() {
 	tools.Register(worktreesTool{}, tools.ToolSpec{
@@ -42,7 +49,7 @@ func init() {
 		Title:       "Chats",
 		Description: "List, create, coordinate, rename, archive, restore, and cancel chats in this session.",
 		Usage:       "Use list to discover chats. Use queue to add work after a child's current turn, steer to deliver guidance at its next turn boundary, or interrupt when it must stop its current turn and handle the message immediately. Use cancel to stop without sending a message. Child chats report back automatically, so do not poll them. Use worktrees to inspect retained checkouts and safely clean them up after explicit integration and archiving.",
-		Parameters:  `{"type":"object","properties":{"action":{"type":"string"},"archived":{"type":"boolean","description":"For list, include archived chats"},"profile":{"type":"string","description":"Registered chat profile"},"objective":{"type":"string"},"title":{"type":"string"},"backend":{"type":"string","enum":["koder","codex","claude"]},"interaction_mode":{"type":"string","enum":["text","voice"]},"model_id":{"type":"string"},"permission_profile":{"type":"string"},"milestone_key":{"type":"string"},"task_ref":{"type":"string"},"isolation":{"type":"string","enum":["worktree"],"description":"Create a separate git worktree and branch from the parent checkout HEAD for parallel edits. Uncommitted parent changes are not copied. The checkout is retained; integrate it explicitly."},"disabled_tools":{"type":"string"},"worktree_action":{"type":"string","enum":["list","cleanup"],"description":"For action=worktrees: list managed checkouts or safely remove an archived, unused, clean checkout whose commits are integrated into its parent. Branches are retained. Cleanup requires chat_id."},"chat_id":{"type":"string"},"message":{"type":"string"},"hard":{"type":"boolean"}},"required":["action"],"additionalProperties":false}`,
+		Parameters:  `{"type":"object","properties":{"action":{"type":"string"},"archived":{"type":"boolean","description":"For list, include archived chats"},"profile":{"type":"string","enum":` + profileEnumJSON + `,"description":"For start: the child chat's profile"},"objective":{"type":"string","description":"For start: the child chat's task"},"title":{"type":"string"},"backend":{"type":"string","enum":["koder","codex","claude"]},"interaction_mode":{"type":"string","enum":["text","voice"]},"model_id":{"type":"string"},"permission_profile":{"type":"string"},"milestone_key":{"type":"string"},"task_ref":{"type":"string"},"isolation":{"type":"string","enum":["worktree"],"description":"Create a separate git worktree and branch from the parent checkout HEAD for parallel edits. Uncommitted parent changes are not copied. The checkout is retained; integrate it explicitly."},"disabled_tools":{"type":"string"},"worktree_action":{"type":"string","enum":["list","cleanup"],"description":"For action=worktrees: list managed checkouts or safely remove an archived, unused, clean checkout whose commits are integrated into its parent. Branches are retained. Cleanup requires chat_id."},"chat_id":{"type":"string"},"message":{"type":"string","description":"For queue, steer and interrupt: the message to deliver"},"hard":{"type":"boolean"}},"required":["action"],"additionalProperties":false}`,
 		ExposeToLLM: true,
 	})
 	tools.Register(listTool{}, tools.ToolSpec{
@@ -56,7 +63,7 @@ func init() {
 		Title:       "Start chat",
 		Description: "Start a background child chat using a registered chat profile.",
 		Usage:       "Start a background child chat using a registered chat profile and the Koder, Codex, or Claude Code backend. Omit backend to use the current chat's backend. Use isolation=worktree for independent parallel edits; without it, children share the parent checkout. Worktrees are retained after completion and archive; merge or cherry-pick their changes explicitly. A child may be scoped to one milestone or one task. If an existing child owns that scope, use chats action=steer instead. After starting a child, go idle unless you have unrelated work; it reports back automatically. Do not poll child chats.",
-		Parameters:  `{"type":"object","properties":{"profile":{"type":"string","description":"Registered chat profile such as orchestrator, planning, or execution"},"objective":{"type":"string","description":"Specific objective for the child chat"},"title":{"type":"string","description":"Optional chat title"},"backend":{"type":"string","enum":["koder","codex","claude"],"description":"Optional turn backend; defaults to the current chat's backend"},"interaction_mode":{"type":"string","enum":["text","voice"],"description":"Optional interaction mode; defaults to text"},"model_id":{"type":"string","description":"Optional backend model id"},"permission_profile":{"type":"string","description":"Optional Koder permission profile"},"milestone_key":{"type":"string","description":"Optional milestone scope; mutually exclusive with task_ref"},"task_ref":{"type":"string","description":"Optional single task scope; mutually exclusive with milestone_key"},"isolation":{"type":"string","enum":["worktree"],"description":"Create a separate git worktree and branch from the parent checkout HEAD. Uncommitted changes are not copied; integrate results explicitly."},"disabled_tools":{"type":"string","description":"Optional comma-separated Koder tool ids to disable for this chat"}},"required":["profile","objective"],"additionalProperties":false}`,
+		Parameters:  `{"type":"object","properties":{"profile":{"type":"string","enum":` + profileEnumJSON + `,"description":"Chat profile; execution for a worker that does the task itself"},"objective":{"type":"string","description":"Specific objective for the child chat"},"title":{"type":"string","description":"Optional chat title"},"backend":{"type":"string","enum":["koder","codex","claude"],"description":"Optional turn backend; defaults to the current chat's backend"},"interaction_mode":{"type":"string","enum":["text","voice"],"description":"Optional interaction mode; defaults to text"},"model_id":{"type":"string","description":"Optional backend model id"},"permission_profile":{"type":"string","description":"Optional Koder permission profile"},"milestone_key":{"type":"string","description":"Optional milestone scope; mutually exclusive with task_ref"},"task_ref":{"type":"string","description":"Optional single task scope; mutually exclusive with milestone_key"},"isolation":{"type":"string","enum":["worktree"],"description":"Create a separate git worktree and branch from the parent checkout HEAD. Uncommitted changes are not copied; integrate results explicitly."},"disabled_tools":{"type":"string","description":"Optional comma-separated Koder tool ids to disable for this chat"}},"required":["profile","objective"],"additionalProperties":false}`,
 		ExposeToLLM: true, Legacy: true,
 	})
 	tools.Register(messageTool{}, tools.ToolSpec{
@@ -259,17 +266,40 @@ func (listTool) NormalizeArgs(args map[string]string) (map[string]string, error)
 	return normalizeOptionalBool(args, "archived")
 }
 
-func (startTool) NormalizeArgs(args map[string]string) (map[string]string, error) {
-	profile := strings.TrimSpace(args["profile"])
-	if profile == "" {
-		return nil, errors.New("profile is required")
+// childProfiles are the chat profiles a child chat can be started with:
+// every registered role except compaction, which has no tools.
+func childProfiles() []string {
+	var names []string
+	for _, name := range chatrole.DefaultRegistry().Names() {
+		if name != chatrole.Compaction {
+			names = append(names, string(name))
+		}
 	}
-	if _, ok := chatrole.DefaultRegistry().Lookup(chatrole.Role(profile)); !ok {
-		return nil, errors.New("profile is not registered")
+	return names
+}
+
+func (startTool) NormalizeArgs(args map[string]string) (map[string]string, error) {
+	// Report every missing or wrong argument at once, with the values that
+	// would work, so a model can fix the call in one retry.
+	var problems []string
+	profiles := childProfiles()
+	profile := strings.TrimSpace(args["profile"])
+	switch {
+	case profile == "":
+		problems = append(problems, "profile is required: one of "+strings.Join(profiles, ", "))
+	case !slices.Contains(profiles, profile):
+		problems = append(problems, fmt.Sprintf("profile %q is not registered: use one of %s", profile, strings.Join(profiles, ", ")))
 	}
 	objective := strings.TrimSpace(args["objective"])
 	if objective == "" {
-		return nil, errors.New("objective is required")
+		if strings.TrimSpace(args["message"]) != "" {
+			problems = append(problems, "objective is required: put the child's task in objective; message is for queue, steer and interrupt")
+		} else {
+			problems = append(problems, "objective is required")
+		}
+	}
+	if len(problems) > 0 {
+		return nil, errors.New(strings.Join(problems, "; "))
 	}
 	isolation := strings.TrimSpace(args["isolation"])
 	if isolation != "" && isolation != "worktree" {
