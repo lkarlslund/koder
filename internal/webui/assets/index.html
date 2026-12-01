@@ -196,6 +196,7 @@
                     </div>
                   </template>
                   <template x-if="toolShowsInline(tool) && tool.result && toolResultHTML(tool)"><div class="tool-result mt-2" x-html="toolResultHTML(tool)"></div></template>
+                  <template x-if="toolErrorLine(tool)"><div class="tool-error-line mt-2" x-text="toolErrorLine(tool)"></div></template>
                 </div>
               </template>
             </div>

@@ -4792,6 +4792,15 @@ function timeoutLabel(value) {
           return this.toolCallID(tool) && toolStatus(tool) === 'awaiting_approval';
         },
         toolResultHTML(tool) { return renderToolResult(tool); },
+        // toolErrorLine is the short failure reason shown inline under a failed
+        // tool, so the user sees why it failed without opening the inspector.
+        // Bare exit statuses add nothing over the badge, so they are left out.
+        toolErrorLine(tool) {
+          if (!tool || !tool.error) return '';
+          const text = String(toolErrorText(tool) || '').trim();
+          if (!text || isBareExitStatus(text)) return '';
+          return text;
+        },
         // A running tool's live report; the finished result replaces it.
         toolProgressVisible(tool) {
           return toolStatus(tool) === 'running' && !!(tool?.progress || this.toolProgressGoal(tool));
