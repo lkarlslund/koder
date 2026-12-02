@@ -591,6 +591,7 @@
       nodeClasses(node) {
         const classes = [];
         if (this.selectedNode?.path === node.path && !node.ghost) classes.push('active');
+        if (node.ignored) classes.push('git-ignored');
         if (node.dir && !node.ghost && this.dropTarget === node.path) classes.push('drop-target');
         const mark = this.treeMarks[node.path];
         if (this.showChanges && mark && (mark === 'removed') === !!node.ghost) classes.push('change-' + mark);

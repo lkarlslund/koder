@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"github.com/lkarlslund/koder/internal/app"
 	"github.com/lkarlslund/koder/internal/chat"
 	"github.com/lkarlslund/koder/internal/id"
+	"github.com/lkarlslund/koder/internal/workspace"
 )
 
 const (
@@ -35,6 +37,8 @@ type fileTreeEntry struct {
 	Dir      bool   `json:"dir"`
 	Size     int64  `json:"size,omitempty"`
 	Modified string `json:"modified,omitempty"`
+	// Ignored is true when git ignores this path, so the browser can dim it.
+	Ignored bool `json:"ignored,omitempty"`
 }
 
 type fileTreeResponse struct {
@@ -150,6 +154,7 @@ func (s *Server) handleSessionFileTree(w http.ResponseWriter, r *http.Request, s
 		writeFileBrowserError(w, err)
 		return
 	}
+	markGitIgnoredEntries(r.Context(), root, entries)
 	writeFileBrowserJSON(w, r, fileTreeResponse{
 		SessionID:   sessionID,
 		ProjectRoot: root,
@@ -461,6 +466,46 @@ func readFileTreeEntries(dir, rel string) ([]fileTreeEntry, bool, error) {
 		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
 	})
 	return entries, truncated, nil
+}
+
+// markGitIgnoredEntries sets Ignored on the tree entries that git ignores,
+// using one `git check-ignore` call for the whole listing. A directory that
+// is not a git work tree, or a missing git, leaves every entry unmarked.
+func markGitIgnoredEntries(ctx context.Context, root string, entries []fileTreeEntry) {
+	if len(entries) == 0 || strings.TrimSpace(root) == "" {
+		return
+	}
+	var input strings.Builder
+	for _, entry := range entries {
+		// check-ignore wants paths relative to the work tree; entry.Path
+		// already is, since the browser root is the work tree.
+		input.WriteString(entry.Path)
+		input.WriteByte(0)
+	}
+	cmd := exec.CommandContext(ctx, "git", "check-ignore", "-z", "--stdin")
+	cmd.Dir = root
+	cmd.Env = workspace.ReadOnlyGitEnv()
+	cmd.Stdin = strings.NewReader(input.String())
+	output, err := cmd.Output()
+	if err != nil {
+		// Exit code 1 means nothing was ignored; anything else (not a repo,
+		// no git) means we cannot tell, so leave every entry unmarked.
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+			return
+		}
+	}
+	ignored := make(map[string]bool)
+	for _, p := range strings.Split(string(output), "\x00") {
+		if p != "" {
+			ignored[p] = true
+		}
+	}
+	for i := range entries {
+		if ignored[entries[i].Path] {
+			entries[i].Ignored = true
+		}
+	}
 }
 
 func looksBinary(data []byte) bool {

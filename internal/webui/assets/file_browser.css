@@ -338,6 +338,9 @@ details.obsidian-callout > summary { cursor: pointer; }
 .file-browser-node.change-added { color: var(--bs-success-text-emphasis); }
 .file-browser-node.change-modified { color: var(--bs-warning-text-emphasis); }
 .file-browser-node.change-removed { color: var(--bs-danger-text-emphasis); text-decoration: line-through; opacity: .75; cursor: default; }
+/* git-ignored entries are dimmed so they read as excluded from the project. */
+.file-browser-node.git-ignored { opacity: .5; }
+.file-browser-node.git-ignored.active, .file-browser-node.git-ignored:hover { opacity: .8; }
 .file-browser-markdown ins.change-ins { text-decoration: none; color: inherit; background: rgba(var(--bs-success-rgb), .28); border-radius: 2px; }
 .file-browser-markdown del.change-del { margin-right: .2em; color: var(--bs-danger-text-emphasis); text-decoration: line-through; background: rgba(var(--bs-danger-rgb), .18); border-radius: 2px; user-select: none; }
 .file-browser-markdown > .change-added,

@@ -81,7 +81,7 @@
           <template x-for="node in visibleNodes()" :key="(node.ghost ? 'removed:' : '') + (node.path || '/')">
             <button type="button" class="file-browser-node" :class="nodeClasses(node)" :style="nodeIndent(node.depth)" @click="openNode(node)" role="treeitem"
               :data-file-path="node.ghost ? null : node.path" :data-file-removed="node.ghost ? node.path : null" :aria-disabled="node.ghost ? 'true' : null"
-              :aria-selected="selectedNode?.path === node.path" :aria-expanded="node.dir && !node.ghost ? !!expanded[node.path] : null" :title="node.ghost ? node.path + ' (removed)' : node.path"
+              :aria-selected="selectedNode?.path === node.path" :aria-expanded="node.dir && !node.ghost ? !!expanded[node.path] : null" :title="node.ghost ? node.path + ' (removed)' : (node.ignored ? node.path + ' (git-ignored)' : node.path)"
               :draggable="!mutationBusy && !node.ghost" @dragstart="startFileDrag($event, node)" @dragend="dragPath = null; dropTarget = null"
               @dragover="fileDragOver($event, node.dir ? node.path : parentPath(node.path))" @drop="dropFiles($event, node.dir ? node.path : parentPath(node.path))"
               @dragleave="if (!$el.contains($event.relatedTarget)) dropTarget = null">
