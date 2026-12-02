@@ -517,6 +517,15 @@ func (m *Manager) consumeTurn(ctx context.Context, client *codexapp.Client, rt *
 				ensureAssistantItem()
 				reasoning.WriteString(delta)
 				out <- domain.Event{Kind: domain.EventKindReasoning, Text: delta, Item: assistantItem}
+			case "thread/tokenUsage/updated":
+				// Codex reports context size and token totals here; without
+				// it the UI shows "context unknown" for Codex chats.
+				if usage, ok := codexTokenUsage(msg.Params); ok {
+					if err := rt.SetContextUsage(ctx, usage); err != nil {
+						return err
+					}
+					out <- domain.Event{Kind: domain.EventKindUsage, Usage: usage}
+				}
 			case "item/started":
 				itemID, kind := toolFromItem(msg.Params)
 				if itemID != "" && kind != "" {
@@ -832,6 +841,37 @@ func truncateCodexToolOutput(value string) (string, bool) {
 		tailStart++
 	}
 	return value[:headEnd] + marker + value[tailStart:], true
+}
+
+// codexTokenUsage reads a thread/tokenUsage/updated notification. It reports
+// the latest response's usage: inputTokens is the current context size, and
+// the per-response counts accumulate into the chat's running total the same
+// way the native provider's per-response usage does.
+func codexTokenUsage(raw json.RawMessage) (domain.Usage, bool) {
+	var value struct {
+		TokenUsage struct {
+			Last struct {
+				InputTokens       int `json:"inputTokens"`
+				CachedInputTokens int `json:"cachedInputTokens"`
+				OutputTokens      int `json:"outputTokens"`
+				TotalTokens       int `json:"totalTokens"`
+			} `json:"last"`
+		} `json:"tokenUsage"`
+	}
+	if json.Unmarshal(raw, &value) != nil {
+		return domain.Usage{}, false
+	}
+	last := value.TokenUsage.Last
+	usage := domain.Usage{
+		PromptTokens:     last.InputTokens,
+		CompletionTokens: last.OutputTokens,
+		CachedTokens:     last.CachedInputTokens,
+		TotalTokens:      last.TotalTokens,
+	}.Normalized()
+	if !usage.HasAnyTokens() {
+		return domain.Usage{}, false
+	}
+	return usage, true
 }
 
 func turnCompletion(raw json.RawMessage) (string, string) {

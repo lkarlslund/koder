@@ -104,6 +104,68 @@ func TestManagerPersistsCodexTurnInKoderTimeline(t *testing.T) {
 	}
 }
 
+func TestManagerRecordsCodexTokenUsageAsContext(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	factory := &fixedProcessFactory{cfg: codexapp.Config{
+		Executable: os.Args[0],
+		Args:       []string{"-test.run=TestCodexDriverHelperProcess"},
+		Env:        []string{"KODER_CODEX_DRIVER_HELPER=1", "KODER_CODEX_DRIVER_MODEL=codex-test", "KODER_CODEX_DRIVER_USAGE=1"},
+	}}
+	manager := New(factory, st, func(domain.Session, domain.Chat) string { return "Be concise." })
+	manager.SetToolBridge(&fakeToolBridge{})
+	t.Cleanup(func() { _ = manager.Close() })
+	sessionRecord := domain.Session{ID: id.ID("session-1"), ProjectRoot: t.TempDir()}
+	chatRecord := domain.Chat{ID: id.ID("chat-1"), SessionID: sessionRecord.ID, Backend: domain.ChatBackendCodex, InteractionMode: domain.InteractionModeText, ModelID: "codex-test"}
+	source := chat.NewSource(func() chat.Deps { return chat.Deps{Store: st} })
+	if err := source.PutRecord(context.Background(), chatRecord); err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := source.Load(context.Background(), sessionRecord, chatRecord)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { runtime.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	events := make(chan domain.Event, 32)
+	if err := manager.RunTurn(ctx, runtime, chat.DriverTurn{Input: domain.QueuedInput{ID: id.ID("input-1"), Text: "Implement it"}}, events); err != nil {
+		t.Fatal(err)
+	}
+	// The driver sets context size directly on the chat.
+	snapshot := runtime.Snapshot()
+	if !snapshot.Chat.ContextTokensKnown {
+		t.Fatal("context tokens should be known after a token-usage update")
+	}
+	if snapshot.Chat.LastKnownContextTokens != 1234 {
+		t.Fatalf("context tokens = %d, want 1234", snapshot.Chat.LastKnownContextTokens)
+	}
+	// It also emits a usage event; the chat's event consumer accumulates that
+	// into the running token total, as it does for the native provider.
+	var usageEvent *domain.Usage
+	for {
+		select {
+		case evt := <-events:
+			if evt.Kind == domain.EventKindUsage {
+				u := evt.Usage
+				usageEvent = &u
+			}
+			continue
+		default:
+		}
+		break
+	}
+	if usageEvent == nil {
+		t.Fatal("expected an EventKindUsage event for the UI")
+	}
+	if usageEvent.PromptTokens != 1234 || usageEvent.CompletionTokens != 56 || usageEvent.CachedTokens != 200 {
+		t.Fatalf("usage event = %#v, want prompt 1234 / completion 56 / cached 200", *usageEvent)
+	}
+}
+
 func TestManagerPreservesMessagesAroundCodexToolCall(t *testing.T) {
 	st, err := store.Open(t.TempDir())
 	if err != nil {
@@ -444,6 +506,12 @@ func TestCodexDriverHelperProcess(t *testing.T) {
 				_ = enc.Encode(map[string]any{"method": "item/agentMessage/delta", "params": map[string]string{"threadId": "thread-1", "turnId": "turn-1", "itemId": messageID, "delta": messageText}})
 				if os.Getenv("KODER_CODEX_DRIVER_MULTI_MESSAGE") == "1" {
 					_ = enc.Encode(map[string]any{"method": "item/completed", "params": map[string]any{"threadId": "thread-1", "turnId": "turn-1", "item": map[string]any{"id": messageID, "type": "agentMessage", "text": messageText}}})
+				}
+				if os.Getenv("KODER_CODEX_DRIVER_USAGE") == "1" {
+					_ = enc.Encode(map[string]any{"method": "thread/tokenUsage/updated", "params": map[string]any{"threadId": "thread-1", "turnId": "turn-1", "tokenUsage": map[string]any{
+						"last":  map[string]any{"inputTokens": 1234, "cachedInputTokens": 200, "outputTokens": 56, "reasoningOutputTokens": 0, "totalTokens": 1290},
+						"total": map[string]any{"inputTokens": 1234, "cachedInputTokens": 200, "outputTokens": 56, "reasoningOutputTokens": 0, "totalTokens": 1290},
+					}}})
 				}
 				_ = enc.Encode(map[string]any{"method": "turn/completed", "params": map[string]any{"threadId": "thread-1", "turn": map[string]any{"id": "turn-1", "status": "completed", "items": []any{}}}})
 			}
