@@ -1182,6 +1182,12 @@ func (r *Chat) ApproveTool(toolCallID string) {
 	r.inbox <- approveCmd{toolCallID: strings.TrimSpace(toolCallID)}
 }
 
+// ApproveToolWithRule approves toolCallID and grants rule for the rest of the
+// session, so matching calls no longer ask.
+func (r *Chat) ApproveToolWithRule(toolCallID string, rule accesssettings.PermissionOverride) {
+	r.inbox <- approveCmd{toolCallID: strings.TrimSpace(toolCallID), rule: &rule}
+}
+
 func (r *Chat) DenyTool(toolCallID string) {
 	r.inbox <- denyCmd{toolCallID: strings.TrimSpace(toolCallID)}
 }

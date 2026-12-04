@@ -134,3 +134,34 @@ func TestToolPolicyValidate(t *testing.T) {
 		t.Fatalf("rule without tool kept: %#v", got.Rules)
 	}
 }
+
+// A rule made from a concrete call ("always allow rm -rf *") must match that
+// command only, not every command the wildcard would cover.
+func TestEscapePatternMatchesOnlyTheValue(t *testing.T) {
+	for _, value := range []string{"rm -rf *", "ls ?.go", `echo a\b`, "plain"} {
+		pattern := EscapePattern(value)
+		if !wildcardMatch(pattern, value) {
+			t.Errorf("%q does not match its own escaped pattern %q", value, pattern)
+		}
+		if hasWildcard(pattern) {
+			t.Errorf("escaped pattern %q still has a wildcard", pattern)
+		}
+	}
+	if wildcardMatch(EscapePattern("rm -rf *"), "rm -rf /home") {
+		t.Fatal("escaped * matched other text")
+	}
+	if wildcardMatch(EscapePattern("ls ?.go"), "ls a.go") {
+		t.Fatal("escaped ? matched other text")
+	}
+
+	policy := ToolPolicy{Rules: []ToolRule{
+		{Tool: "bash", Pattern: "rm *", Action: deny},
+		{Tool: "bash", Pattern: EscapePattern("rm -rf *"), Action: allow},
+	}}
+	if got := policy.Evaluate(nil, ToolRequest{Tool: domain.ToolKindBash, Target: "rm -rf *"}); got.Mode != allow {
+		t.Errorf("exact escaped rule should beat the wildcard rule: got %s", got.Mode)
+	}
+	if got := policy.Evaluate(nil, ToolRequest{Tool: domain.ToolKindBash, Target: "rm -rf /"}); got.Mode != deny {
+		t.Errorf("other rm command: got %s, want deny", got.Mode)
+	}
+}

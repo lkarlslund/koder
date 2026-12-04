@@ -129,7 +129,7 @@ const (
 // within a tool an exact target above a wildcard one above every target.
 func ruleSpecificity(rule ToolRule) int {
 	score := patternSpecificity(rule.Pattern)
-	if tool := strings.TrimSpace(rule.Tool); tool != "*" && !strings.ContainsAny(tool, "*?") {
+	if tool := strings.TrimSpace(rule.Tool); !hasWildcard(tool) {
 		score += 10
 	}
 	return score
@@ -140,7 +140,7 @@ func patternSpecificity(pattern string) int {
 	switch {
 	case pattern == "" || pattern == "*" || pattern == "**":
 		return anyPattern
-	case strings.ContainsAny(pattern, "*?"):
+	case hasWildcard(pattern):
 		return wildcardPattern
 	default:
 		return exactPattern

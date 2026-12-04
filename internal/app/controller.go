@@ -1705,13 +1705,94 @@ func (c *Controller) ShutdownWithCancelReason(ctx context.Context, reason chat.C
 	return nil
 }
 
+// ApprovalScope says how far an answer to an approval prompt reaches.
+type ApprovalScope string
+
+const (
+	// ApprovalOnce answers this call only.
+	ApprovalOnce ApprovalScope = "once"
+	// ApprovalSession allows the same call for the rest of the session.
+	ApprovalSession ApprovalScope = "session"
+	// ApprovalAlways saves the answer to the tool permissions.
+	ApprovalAlways ApprovalScope = "always"
+)
+
+// ParseApprovalScope reads a scope from a client; empty means once.
+func ParseApprovalScope(raw string) (ApprovalScope, error) {
+	switch scope := ApprovalScope(strings.TrimSpace(raw)); scope {
+	case "", ApprovalOnce:
+		return ApprovalOnce, nil
+	case ApprovalSession, ApprovalAlways:
+		return scope, nil
+	default:
+		return "", fmt.Errorf("unknown approval scope %q", raw)
+	}
+}
+
 // ApproveForSelection approves a pending tool call in the selected chat.
-func (c *Controller) ApproveForSelection(ctx context.Context, selection Selection, toolCallID string) error {
+// A wider scope also allows the same call for the session, or saves an
+// allow rule for it to the tool permissions.
+func (c *Controller) ApproveForSelection(ctx context.Context, selection Selection, toolCallID string, scope ApprovalScope) error {
 	_, _, _, rt, err := c.resolveSelectedRuntime(ctx, selection, true)
 	if err != nil {
 		return err
 	}
+	if rt == nil {
+		return fmt.Errorf("no active chat")
+	}
+	if scope == ApprovalOnce {
+		return approveRuntimeTool(rt, toolCallID)
+	}
+	rule, err := approvalRule(ctx, rt, toolCallID, accesssettings.PermissionModeAllow)
+	if err != nil {
+		return err
+	}
+	if scope == ApprovalSession {
+		rt.ApproveToolWithRule(toolCallID, accesssettings.PermissionOverride{Tool: rule.Tool, Pattern: rule.Pattern, Action: rule.Action})
+		return nil
+	}
+	if err := c.AddToolPermissionRule(rule); err != nil {
+		return err
+	}
 	return approveRuntimeTool(rt, toolCallID)
+}
+
+// approvalRule is a rule matching exactly the pending call toolCallID.
+func approvalRule(ctx context.Context, rt *chat.Chat, toolCallID string, action accesssettings.PermissionMode) (permissionprofile.ToolRule, error) {
+	call, err := rt.RequestForToolCall(ctx, toolCallID)
+	if err != nil {
+		return permissionprofile.ToolRule{}, err
+	}
+	pattern := "*"
+	if target := tools.PermissionTarget(tools.Request{Tool: call.Tool, Args: call.Args}); target != "" {
+		pattern = permissionprofile.EscapePattern(target)
+	}
+	return permissionprofile.ToolRule{Tool: call.Tool.String(), Pattern: pattern, Action: action}, nil
+}
+
+// AddToolPermissionRule saves rule to the tool permissions, replacing any
+// rule for the same tool and pattern.
+func (c *Controller) AddToolPermissionRule(rule permissionprofile.ToolRule) error {
+	if err := permissionprofile.Validate(rule.Action); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	policy := c.cfg.ToolPermissions
+	policy.Rules = slices.DeleteFunc(slices.Clone(policy.Rules), func(existing permissionprofile.ToolRule) bool {
+		return existing.Tool == rule.Tool && existing.Pattern == rule.Pattern
+	})
+	policy.Rules = append(policy.Rules, rule)
+	c.cfg.ToolPermissions = policy.Normalize()
+	if err := c.cfg.Save(); err != nil {
+		c.mu.Unlock()
+		return err
+	}
+	if c.agent != nil {
+		c.agent.UpdateConfig(c.cfg)
+	}
+	c.mu.Unlock()
+	c.broadcast("snapshot", c.State())
+	return nil
 }
 
 func approveRuntimeTool(rt *chat.Chat, toolCallID string) error {
@@ -1722,11 +1803,28 @@ func approveRuntimeTool(rt *chat.Chat, toolCallID string) error {
 	return nil
 }
 
-// DenyForSelection denies a pending tool call in the selected chat.
-func (c *Controller) DenyForSelection(ctx context.Context, selection Selection, toolCallID string) error {
+// DenyForSelection denies a pending tool call in the selected chat. With
+// ApprovalAlways it also saves a deny rule for the same call.
+func (c *Controller) DenyForSelection(ctx context.Context, selection Selection, toolCallID string, scope ApprovalScope) error {
 	_, _, _, rt, err := c.resolveSelectedRuntime(ctx, selection, true)
 	if err != nil {
 		return err
+	}
+	if rt == nil {
+		return fmt.Errorf("no active chat")
+	}
+	switch scope {
+	case ApprovalOnce:
+	case ApprovalAlways:
+		rule, err := approvalRule(ctx, rt, toolCallID, accesssettings.PermissionModeDeny)
+		if err != nil {
+			return err
+		}
+		if err := c.AddToolPermissionRule(rule); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("a denial applies once or always, not %q", scope)
 	}
 	return denyRuntimeTool(rt, toolCallID)
 }

@@ -265,15 +265,24 @@ func wildcardMatch(pattern, value string) bool {
 	}
 	var expr strings.Builder
 	expr.WriteString("^")
+	escaped := false
 	for _, r := range pattern {
-		switch r {
-		case '*':
+		switch {
+		case escaped:
+			expr.WriteString(regexp.QuoteMeta(string(r)))
+			escaped = false
+		case r == '\\':
+			escaped = true
+		case r == '*':
 			expr.WriteString(".*")
-		case '?':
+		case r == '?':
 			expr.WriteString(".")
 		default:
 			expr.WriteString(regexp.QuoteMeta(string(r)))
 		}
+	}
+	if escaped {
+		expr.WriteString(regexp.QuoteMeta("\\"))
 	}
 	expr.WriteString("$")
 	matched, err := regexp.MatchString(expr.String(), value)
@@ -281,6 +290,35 @@ func wildcardMatch(pattern, value string) bool {
 		return pattern == value
 	}
 	return matched
+}
+
+// EscapePattern returns a pattern that matches value exactly, so wildcard
+// characters in a command or path are not read as wildcards.
+func EscapePattern(value string) string {
+	var out strings.Builder
+	for _, r := range value {
+		if r == '*' || r == '?' || r == '\\' {
+			out.WriteRune('\\')
+		}
+		out.WriteRune(r)
+	}
+	return out.String()
+}
+
+// hasWildcard reports whether pattern holds an unescaped wildcard.
+func hasWildcard(pattern string) bool {
+	escaped := false
+	for _, r := range pattern {
+		switch {
+		case escaped:
+			escaped = false
+		case r == '\\':
+			escaped = true
+		case r == '*' || r == '?':
+			return true
+		}
+	}
+	return false
 }
 
 func evaluateBuiltin(profileName string, req Request) Decision {

@@ -1418,6 +1418,7 @@ func (s *Server) handleRPC(ctx context.Context, clientID string, method string, 
 	case "approve":
 		var in struct {
 			ToolCallID string `json:"tool_call_id"`
+			Scope      string `json:"scope"`
 		}
 		if err := decodeParams(params, &in); err != nil {
 			return nil, err
@@ -1426,10 +1427,15 @@ func (s *Server) handleRPC(ctx context.Context, clientID string, method string, 
 		if in.ToolCallID == "" {
 			return nil, fmt.Errorf("tool_call_id is required")
 		}
-		return map[string]bool{"accepted": true}, s.controller.ApproveForSelection(ctx, s.appSelection(clientID), in.ToolCallID)
+		scope, err := app.ParseApprovalScope(in.Scope)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]bool{"accepted": true}, s.controller.ApproveForSelection(ctx, s.appSelection(clientID), in.ToolCallID, scope)
 	case "deny":
 		var in struct {
 			ToolCallID string `json:"tool_call_id"`
+			Scope      string `json:"scope"`
 		}
 		if err := decodeParams(params, &in); err != nil {
 			return nil, err
@@ -1438,7 +1444,11 @@ func (s *Server) handleRPC(ctx context.Context, clientID string, method string, 
 		if in.ToolCallID == "" {
 			return nil, fmt.Errorf("tool_call_id is required")
 		}
-		return map[string]bool{"accepted": true}, s.controller.DenyForSelection(ctx, s.appSelection(clientID), in.ToolCallID)
+		scope, err := app.ParseApprovalScope(in.Scope)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]bool{"accepted": true}, s.controller.DenyForSelection(ctx, s.appSelection(clientID), in.ToolCallID, scope)
 	case "submit_user_input":
 		var in struct {
 			Answers []tools.UserInputAnswer `json:"answers"`
