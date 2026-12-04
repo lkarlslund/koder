@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lkarlslund/koder/internal/accesssettings"
 	"github.com/lkarlslund/koder/internal/codediag"
 	"github.com/lkarlslund/koder/internal/domain"
 	"github.com/lkarlslund/koder/internal/tools"
@@ -75,7 +76,9 @@ func (r *Chat) RunToolCalls(ctx context.Context, calls []tools.Request, out chan
 	}
 
 	var firstErr error
-	waitingApproval := false
+	// Approval requests are sent after every call has finished: the chat
+	// stops on the first one, and sibling calls may still be running.
+	var approvalAsks []domain.Event
 	touched := map[string]struct{}{}
 	for i := 0; i < len(calls); i++ {
 		completed := <-results
@@ -90,15 +93,22 @@ func (r *Chat) RunToolCalls(ctx context.Context, calls []tools.Request, out chan
 			continue
 		}
 		for _, evt := range completed.events {
+			if evt.Kind == domain.EventKindApprovalAsk {
+				approvalAsks = append(approvalAsks, evt)
+				continue
+			}
 			if out != nil {
 				out <- evt
 			}
 			if touchedPath, ok := touchedPathFromToolResultEvent(evt); ok {
 				touched[touchedPath] = struct{}{}
 			}
-			if evt.Kind == domain.EventKindApprovalAsk {
-				waitingApproval = true
-			}
+		}
+	}
+	waitingApproval := len(approvalAsks) > 0
+	if out != nil {
+		for _, evt := range approvalAsks {
+			out <- evt
 		}
 	}
 	if firstErr != nil {
@@ -148,6 +158,9 @@ func (r *Chat) RunToolCall(ctx context.Context, runtime tools.Runtime, req tools
 		return nil, fmt.Errorf("chat runtime is required")
 	}
 	runtime = r.toolRuntime(runtime)
+	if events, gated, err := r.checkToolPermission(ctx, req); gated || err != nil {
+		return events, err
+	}
 	if strings.TrimSpace(req.ToolCallID) != "" {
 		item, err := r.MarkToolRunning(ctx, req.ToolCallID)
 		if err != nil {
@@ -205,6 +218,45 @@ func (r *Chat) RunToolCall(ctx context.Context, runtime tools.Runtime, req tools
 		return []domain.Event{errorEvent}, nil
 	}
 	return []domain.Event{evt}, nil
+}
+
+// checkToolPermission applies the user's tool permissions before a call
+// runs. gated is true when the call must not run now: it was refused, or it
+// is parked until the user approves it.
+func (r *Chat) checkToolPermission(ctx context.Context, req tools.Request) (events []domain.Event, gated bool, err error) {
+	if r.deps.Permissions == nil || r.takeApprovedOnce(req.ToolCallID) {
+		return nil, false, nil
+	}
+	decision := r.deps.Permissions.ToolPermission(ctx, r, req)
+	switch decision.Mode {
+	case accesssettings.PermissionModeAllow:
+		return nil, false, nil
+	case accesssettings.PermissionModeAsk:
+		if strings.TrimSpace(req.ToolCallID) != "" {
+			item, err := r.AttachToolApproval(ctx, req.ToolCallID, domain.ApprovalRequest{})
+			if err != nil {
+				return nil, true, err
+			}
+			return []domain.Event{{
+				Kind:       domain.EventKindApprovalAsk,
+				Tool:       req.Tool,
+				ToolCallID: req.ToolCallID,
+				Text:       "Waiting for approval: " + tools.Preview(req),
+				Item:       item,
+			}}, true, nil
+		}
+		// A call without an id cannot be parked and approved later.
+		decision.Reason = "needs approval, but this call cannot wait for it"
+	}
+	message := fmt.Sprintf("%s was refused by your tool permissions", tools.Preview(req))
+	if reason := strings.TrimSpace(decision.Reason); reason != "" {
+		message += " (" + reason + ")"
+	}
+	evt, err := r.RecordToolDenied(ctx, req, message)
+	if err != nil {
+		return nil, true, err
+	}
+	return []domain.Event{evt}, true, nil
 }
 
 // toolProgressReporter stores a running tool's progress reports on its

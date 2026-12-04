@@ -16,6 +16,7 @@ import (
 	"github.com/lkarlslund/koder/internal/cron"
 	"github.com/lkarlslund/koder/internal/domain"
 	"github.com/lkarlslund/koder/internal/id"
+	"github.com/lkarlslund/koder/internal/permissionprofile"
 	"github.com/lkarlslund/koder/internal/provider"
 	"github.com/lkarlslund/koder/internal/reference"
 	"github.com/lkarlslund/koder/internal/retrywait"
@@ -200,6 +201,10 @@ type Chat struct {
 	subsMu  sync.Mutex
 	subs    map[int]chan Update
 	nextSub int
+
+	// approvedOnce holds tool calls the user approved once; the next run of
+	// each skips the permission check a single time.
+	approvedOnce map[string]struct{}
 }
 
 type Deps struct {
@@ -211,6 +216,15 @@ type Deps struct {
 	Life    ToolLifecycleService
 	Pending PendingToolService
 	Compact CompactService
+	// Permissions decides whether a tool call runs, waits for approval, or
+	// is refused. Nil runs every call.
+	Permissions ToolPermissionService
+}
+
+// ToolPermissionService applies the user's tool permissions to one call
+// before it runs.
+type ToolPermissionService interface {
+	ToolPermission(context.Context, *Chat, tools.Request) permissionprofile.Decision
 }
 
 // TurnDriver owns backend-specific execution of one queued chat turn. The
@@ -1623,6 +1637,47 @@ func (r *Chat) GiveUpRetry() bool { return r.retryGate.GiveUp() }
 
 func (r *Chat) Snapshot() Snapshot {
 	return r.snapshot(true)
+}
+
+// SessionRecord returns the chat's session without copying the timeline.
+func (r *Chat) SessionRecord() domain.Session {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.session
+}
+
+// MarkApprovedOnce lets the next run of toolCallID skip the permission
+// check, for a call the user has just approved.
+func (r *Chat) MarkApprovedOnce(toolCallID string) {
+	toolCallID = strings.TrimSpace(toolCallID)
+	if toolCallID == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.approvedOnce == nil {
+		r.approvedOnce = make(map[string]struct{})
+	}
+	r.approvedOnce[toolCallID] = struct{}{}
+}
+
+func (r *Chat) takeApprovedOnce(toolCallID string) bool {
+	toolCallID = strings.TrimSpace(toolCallID)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.approvedOnce[toolCallID]; !ok || toolCallID == "" {
+		return false
+	}
+	delete(r.approvedOnce, toolCallID)
+	return true
+}
+
+// HasPendingApprovals reports whether any tool call still waits for the
+// user's approval.
+func (r *Chat) HasPendingApprovals() bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.state != nil && len(r.state.Approvals()) > 0
 }
 
 func (r *Chat) snapshot(includeTimeline bool) Snapshot {

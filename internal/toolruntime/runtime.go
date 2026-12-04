@@ -291,6 +291,23 @@ func (r *Runtime) Definitions(session domain.Session, chat domain.Chat) []provid
 	return defs
 }
 
+// ToolPermission applies the configured tool permissions, and the rules the
+// user granted in this session, to one call.
+func (r *Runtime) ToolPermission(_ context.Context, rt *chatpkg.Chat, req tools.Request) permissionprofile.Decision {
+	allowed := permissionprofile.Decision{Mode: accesssettings.PermissionModeAllow}
+	if r == nil || r.settings == nil || rt == nil {
+		return allowed
+	}
+	if tool, ok := tools.Lookup(req.Tool); ok && tool.BypassesPermission() {
+		return allowed
+	}
+	target := permissionprofile.ToolRequest{Tool: req.Tool, Target: tools.PermissionTarget(req)}
+	if req.Tool == tools.MCP {
+		target.ReadOnly = r.mcp.ToolReadOnly(req.Args["server"], req.Args["tool"])
+	}
+	return r.settings.Snapshot().ToolPermissions.Evaluate(rt.SessionRecord().PermissionRules, target)
+}
+
 func (r *Runtime) ToolExecutionStarted(_ context.Context, rt *chatpkg.Chat, req tools.Request) {
 	if r == nil || rt == nil {
 		return
@@ -368,11 +385,20 @@ func (r *Runtime) ApproveToolForTurn(ctx context.Context, rt *chatpkg.Chat, tool
 	if err != nil {
 		return false, err
 	}
+	rt.MarkApprovedOnce(req.ToolCallID)
 	needsApproval, execErr := rt.RunToolCalls(ctx, []tools.Request{req}, out)
 	if execErr != nil {
 		return false, execErr
 	}
 	if needsApproval {
+		return false, nil
+	}
+	// Other calls from the same reply may still wait for approval; the
+	// model continues only once each one is answered.
+	if rt.HasPendingApprovals() {
+		if out != nil {
+			out <- domain.Event{Kind: domain.EventKindApprovalAsk, Text: "Waiting for approval"}
+		}
 		return false, nil
 	}
 	if chatpkg.ShouldStop(ctx) {

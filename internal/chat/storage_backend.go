@@ -15,6 +15,7 @@ import (
 	"github.com/lkarlslund/koder/internal/id"
 	"github.com/lkarlslund/koder/internal/store"
 	"github.com/lkarlslund/koder/internal/store/driver"
+	"github.com/lkarlslund/koder/internal/tools"
 )
 
 type Approval struct {
@@ -889,6 +890,11 @@ func SyntheticApprovalID(toolCallID string) id.ID {
 }
 
 func toolCallPreview(call domain.ToolCall) string {
+	if call.Tool == domain.ToolKindMCP {
+		if target := tools.PermissionTarget(tools.Request{Tool: call.Tool, Args: call.Args}); target != "" {
+			return target
+		}
+	}
 	if command := strings.TrimSpace(call.Args["command"]); command != "" {
 		return command
 	}

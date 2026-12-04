@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lkarlslund/koder/internal/accesssettings"
 	chatpkg "github.com/lkarlslund/koder/internal/chat"
 	"github.com/lkarlslund/koder/internal/chatrole"
 	"github.com/lkarlslund/koder/internal/claudedriver"
@@ -79,6 +80,11 @@ func (e *Engine) externalToolCall(ctx context.Context, rt *chatpkg.Chat, name, c
 	}
 	if _, ok := externalAgentTools[request.Tool]; !ok {
 		return domain.ToolResult{}, fmt.Errorf("%s is not an enabled Koder addition for external agents", request.Tool)
+	}
+	// An external backend's turn cannot be parked for an approval, so a call
+	// the tool permissions do not allow outright is refused.
+	if decision := e.toolsRuntime.ToolPermission(ctx, rt, request); decision.Mode != accesssettings.PermissionModeAllow {
+		return domain.ToolResult{}, fmt.Errorf("%s is not allowed by your tool permissions (%s); allow it in Settings > Tool permissions to use it from this chat", tools.Preview(request), decision.Reason)
 	}
 	e.toolsRuntime.ToolExecutionStarted(ctx, rt, request)
 	result, err := tools.Call(ctx, tools.Options{Runtime: runtime, Request: request})

@@ -147,6 +147,28 @@ func (r Request) Identity() string {
 	return tool + "." + action
 }
 
+// PermissionTarget is what a tool permission rule's pattern is matched
+// against: "server/function" for MCP calls, the command for shell tools, the
+// action for tools that take one, and otherwise the path.
+func PermissionTarget(r Request) string {
+	switch r.Tool {
+	case MCP:
+		server, tool := strings.TrimSpace(r.Args["server"]), strings.TrimSpace(r.Args["tool"])
+		if server == "" || tool == "" {
+			return server + tool
+		}
+		return server + "/" + tool
+	case Bash:
+		return strings.TrimSpace(r.Args["command"])
+	case ExecCommand:
+		return strings.TrimSpace(r.Args["cmd"])
+	}
+	if action := strings.TrimSpace(r.Args["action"]); action != "" {
+		return action
+	}
+	return strings.TrimSpace(r.Args["path"])
+}
+
 type Result = domain.ToolResult
 
 type Presentation struct {

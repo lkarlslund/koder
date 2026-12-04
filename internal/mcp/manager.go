@@ -629,6 +629,20 @@ func (m *Manager) GetPrompt(ctx context.Context, serverID, name string, args map
 	return out, nil
 }
 
+// ToolReadOnly reports whether serverID declares toolName read-only.
+func (m *Manager) ToolReadOnly(serverID, toolName string) bool {
+	if m == nil {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	state, ok := m.state[strings.TrimSpace(serverID)]
+	if !ok || state == nil {
+		return false
+	}
+	return toolIsReadOnly(state.tools, strings.TrimSpace(toolName))
+}
+
 func toolIsReadOnly(tools []ToolDescriptor, name string) bool {
 	for _, tool := range tools {
 		if tool.Name == name {

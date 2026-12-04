@@ -200,6 +200,7 @@ type MCPServer struct {
 type PermissionRules = permissionprofile.Rules
 type PermissionProfile = permissionprofile.Profile
 type PermissionRule = permissionprofile.Rule
+type ToolPolicy = permissionprofile.ToolPolicy
 
 type ToolDefaults map[domain.ToolKind]bool
 
@@ -214,6 +215,7 @@ type Config struct {
 	Models           []ModelConfig           `toml:"models"`
 	MCPServers       map[string]MCPServer    `toml:"mcp_servers"`
 	Permissions      PermissionRules         `toml:"permissions"`
+	ToolPermissions  ToolPolicy              `toml:"tool_permissions"`
 	Access           accesssettings.Settings `toml:"access"`
 	GlobalMounts     []accesssettings.Mount  `toml:"global_mounts"`
 	Store            Store                   `toml:"store"`
@@ -409,12 +411,13 @@ func Default() Config {
 			TaskEngine:       "obscura",
 			TaskMaxSteps:     defaultBrowserTaskMaxSteps,
 		},
-		Codex:      Codex{Enabled: true, Executable: "codex"},
-		Claude:     Claude{Enabled: true, Executable: "claude"},
-		Providers:  map[string]Provider{},
-		Models:     []ModelConfig{},
-		MCPServers: map[string]MCPServer{},
-		Access:     accesssettings.Default(),
+		Codex:           Codex{Enabled: true, Executable: "codex"},
+		Claude:          Claude{Enabled: true, Executable: "claude"},
+		Providers:       map[string]Provider{},
+		Models:          []ModelConfig{},
+		MCPServers:      map[string]MCPServer{},
+		Access:          accesssettings.Default(),
+		ToolPermissions: permissionprofile.DefaultToolPolicy(),
 		Permissions: PermissionRules{
 			Profile: "default",
 			Profiles: map[string]PermissionProfile{
@@ -562,6 +565,7 @@ func (c *Config) applyDefaults() {
 	if _, ok := c.Permissions.Profiles[c.Permissions.Profile]; !ok {
 		c.Permissions.Profile = def.Permissions.Profile
 	}
+	c.ToolPermissions = c.ToolPermissions.Normalize()
 	if c.UI.Theme == "" {
 		c.UI.Theme = def.UI.Theme
 		c.UI.AutoContinue = def.UI.AutoContinue
