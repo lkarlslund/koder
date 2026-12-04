@@ -182,10 +182,19 @@
                     <span class="badge tool-status-badge" :class="toolStatusBadgeClass(tool)" x-show="toolLineBadge(tool)" x-text="toolLineBadge(tool)"></span>
                     <button type="button" class="tool-cancel-button" x-show="toolCancelable(tool)" title="Cancel running tool" aria-label="Cancel running tool" @click.stop="cancelTool(tool)" @keydown.stop><i class="bi bi-stop-fill"></i></button>
                   </div>
-                  <div class="btn-group btn-group-sm mt-2" x-show="toolApprovalPending(tool)">
-                    <button type="button" class="btn btn-success" @click="rpc('approve', {tool_call_id: toolCallID(tool)})"><i class="bi bi-check-lg"></i> Approve</button>
-                    <button type="button" class="btn btn-outline-danger" @click="rpc('deny', {tool_call_id: toolCallID(tool)})"><i class="bi bi-x-lg"></i> Deny</button>
-                  </div>
+                  <template x-if="toolApprovalPending(tool)">
+                    <div class="tool-approval" role="group" :aria-label="'Approve ' + toolApprovalTarget(tool)">
+                      <div class="tool-approval-heading"><i class="bi bi-shield-exclamation" aria-hidden="true"></i><span>Approve <strong x-text="toolApprovalTarget(tool)"></strong>?</span></div>
+                      <pre class="tool-approval-detail" x-show="toolApprovalDetail(tool)" x-text="toolApprovalDetail(tool)"></pre>
+                      <div class="tool-approval-actions">
+                        <button type="button" class="btn btn-sm btn-success" data-approval="once" title="Run this call" @click="answerApproval(toolCallID(tool), 'approve', 'once')"><i class="bi bi-check-lg"></i> Allow once</button>
+                        <button type="button" class="btn btn-sm btn-outline-success" data-approval="session" :title="'Also run ' + toolApprovalTarget(tool) + ' without asking for the rest of this session'" @click="answerApproval(toolCallID(tool), 'approve', 'session')">Allow for session</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-approval="always" :title="'Save a rule that always runs ' + toolApprovalTarget(tool)" @click="answerApproval(toolCallID(tool), 'approve', 'always')">Always allow</button>
+                        <button type="button" class="btn btn-sm btn-outline-danger" data-approval="deny" title="Refuse this call" @click="answerApproval(toolCallID(tool), 'deny', 'once')"><i class="bi bi-x-lg"></i> Deny</button>
+                        <button type="button" class="btn btn-sm btn-outline-danger" data-approval="deny-always" :title="'Save a rule that always refuses ' + toolApprovalTarget(tool)" @click="answerApproval(toolCallID(tool), 'deny', 'always')">Always deny</button>
+                      </div>
+                    </div>
+                  </template>
                   <template x-if="toolProgressVisible(tool)">
                     <div class="tool-progress mt-2">
                       <div class="tool-progress-goal" x-show="toolProgressGoal(tool)"><span class="text-secondary">Goal</span> <span x-text="toolProgressGoal(tool)"></span></div>
@@ -420,8 +429,9 @@
             <div class="small fw-semibold" x-text="approval.Tool || approval.tool"></div>
             <div class="small text-secondary" x-text="approval.Command || approval.command"></div>
             <div class="btn-group btn-group-sm mt-2">
-              <button class="btn btn-success" @click="rpc('approve', {tool_call_id: approval.ToolCallID || approval.tool_call_id})"><i class="bi bi-check-lg"></i></button>
-              <button class="btn btn-outline-danger" @click="rpc('deny', {tool_call_id: approval.ToolCallID || approval.tool_call_id})"><i class="bi bi-x-lg"></i></button>
+              <button class="btn btn-success" title="Allow once" aria-label="Allow once" @click="answerApproval(approval.ToolCallID || approval.tool_call_id, 'approve', 'once')"><i class="bi bi-check-lg"></i></button>
+              <button class="btn btn-outline-success" title="Allow for this session" aria-label="Allow for this session" @click="answerApproval(approval.ToolCallID || approval.tool_call_id, 'approve', 'session')"><i class="bi bi-check-all"></i></button>
+              <button class="btn btn-outline-danger" title="Deny" aria-label="Deny" @click="answerApproval(approval.ToolCallID || approval.tool_call_id, 'deny', 'once')"><i class="bi bi-x-lg"></i></button>
             </div>
           </div>
         </template>
@@ -1888,6 +1898,51 @@
                 </div>
               </div>
 
+              <div x-show="settingsTab === 'permissions'">
+                <template x-if="settings?.tool_permissions?.policy">
+                  <div class="tool-permissions">
+                    <div class="settings-list-header">
+                      <div>
+                        <div class="fw-semibold">Tool permissions</div>
+                        <div class="small text-secondary">Choose which tool calls run on their own, which wait for you to approve them, and which are refused. The most specific rule wins: a rule for one MCP function or command beats a rule for its whole tool, which beats the default.</div>
+                      </div>
+                    </div>
+                    <div class="settings-field">
+                      <div class="settings-field-label"><label class="settings-field-title" for="tool-permission-default">When no rule matches</label><div class="settings-field-help">Applies to every tool call the rules below do not cover.</div></div>
+                      <div class="settings-field-control settings-field-control-md"><select id="tool-permission-default" class="form-select" x-model="settings.tool_permissions.policy.default"><template x-for="action in toolPermissionActions()" :key="action.value"><option :value="action.value" x-text="action.label" :selected="action.value === settings.tool_permissions.policy.default"></option></template></select></div>
+                    </div>
+                    <div class="settings-list-header">
+                      <div>
+                        <div class="fw-semibold">Rules</div>
+                        <div class="small text-secondary">For MCP functions, write <code>server/function</code>, or <code>server/*</code> for a whole server. For shell tools, write the command; <code>*</code> matches anything.</div>
+                      </div>
+                      <button type="button" class="btn btn-sm btn-outline-primary" title="Add rule" aria-label="Add rule" @click="addToolPermissionRule()"><i class="bi bi-plus-lg"></i></button>
+                    </div>
+                    <div class="settings-rule-list mb-3">
+                      <template x-if="settings.tool_permissions.policy.rules.length === 0">
+                        <div class="settings-empty">No rules: every tool call follows the default</div>
+                      </template>
+                      <template x-for="(rule, idx) in settings.tool_permissions.policy.rules" :key="idx">
+                        <div class="tool-permission-rule">
+                          <div class="tool-permission-rule-row">
+                            <select class="form-select form-select-sm tool-permission-tool" x-model="rule.tool" aria-label="Tool"><template x-for="option in toolPermissionToolOptions(rule)" :key="option.value"><option :value="option.value" x-text="option.label" :selected="option.value === rule.tool"></option></template></select>
+                            <input class="form-control form-control-sm tool-permission-pattern" x-model="rule.pattern" :placeholder="toolPermissionPatternPlaceholder(rule)" :list="rule.tool === 'mcp' ? 'tool-permission-mcp-targets' : null" autocomplete="off" spellcheck="false" aria-label="Applies to">
+                            <select class="form-select form-select-sm tool-permission-action" x-model="rule.action" aria-label="Action"><template x-for="action in toolPermissionActions()" :key="action.value"><option :value="action.value" x-text="action.label" :selected="action.value === rule.action"></option></template></select>
+                            <button type="button" class="btn btn-sm btn-outline-danger tool-permission-delete" title="Delete rule" aria-label="Delete rule" @click="deleteToolPermissionRule(idx)"><i class="bi bi-trash"></i></button>
+                          </div>
+                          <div class="tool-permission-rule-summary" x-text="toolPermissionRuleSummary(rule)"></div>
+                        </div>
+                      </template>
+                    </div>
+                    <datalist id="tool-permission-mcp-targets"><template x-for="target in toolPermissionMCPTargets()" :key="target"><option :value="target"></option></template></datalist>
+                    <div class="settings-field">
+                      <div class="settings-field-label"><label class="settings-field-title" for="tool-permission-read-only">Ask for read-only MCP functions too</label><div class="settings-field-help">Off: a function its server marks read-only runs without asking, unless a rule names that function.</div></div>
+                      <div class="settings-field-control"><label class="toggle-switch"><input id="tool-permission-read-only" class="toggle-switch-input" type="checkbox" x-model="settings.tool_permissions.policy.ask_read_only_mcp"><span class="toggle-switch-track" aria-hidden="true"></span><span class="toggle-switch-label" x-text="settings.tool_permissions.policy.ask_read_only_mcp ? 'On' : 'Off'"></span></label></div>
+                    </div>
+                    <div class="small text-secondary">Codex and Claude Code chats cannot wait for an approval, so there a call that would ask is refused. When you approve a call, <em>Allow for session</em> and <em>Always allow</em> add a rule for exactly that call.</div>
+                  </div>
+                </template>
+              </div>
               <div x-show="settingsTab === 'access'">
                 <div class="settings-list-header">
                   <div>

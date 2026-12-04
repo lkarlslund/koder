@@ -333,6 +333,14 @@ func (e *Engine) ListMCPServers() []mcp.ServerState {
 	return e.mcp.ListServers()
 }
 
+// ListMCPTools returns the functions the connected MCP servers offer.
+func (e *Engine) ListMCPTools() []mcp.ToolDescriptor {
+	if e == nil || e.mcp == nil {
+		return nil
+	}
+	return e.mcp.ListTools()
+}
+
 func (e *Engine) BrowserStatus(chat browserapi.Chat) browserapi.Status {
 	if e == nil || e.browser == nil {
 		return browserapi.Status{State: "unavailable"}

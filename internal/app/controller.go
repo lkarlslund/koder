@@ -322,6 +322,10 @@ type PreferencesState struct {
 	Search         SearchPreferences        `json:"search"`
 	Health         SettingsHealth           `json:"health"`
 	RestartKeys    []string                 `json:"restart_keys,omitempty"`
+
+	// ToolPermissions is nil from clients that predate it; saving then keeps
+	// the configured permissions.
+	ToolPermissions *ToolPermissionPreferences `json:"tool_permissions,omitempty"`
 }
 
 type SkillsPreferences struct {
@@ -513,6 +517,21 @@ type MCPRuntimeState struct {
 	ResourceCount         int    `json:"resource_count"`
 	ResourceTemplateCount int    `json:"resource_template_count"`
 	PromptCount           int    `json:"prompt_count"`
+}
+
+// ToolPermissionPreferences is the tool permission tree, with the MCP
+// functions the editor offers as rule targets.
+type ToolPermissionPreferences struct {
+	Policy       permissionprofile.ToolPolicy `json:"policy"`
+	MCPFunctions []MCPFunctionOption          `json:"mcp_functions"`
+}
+
+// MCPFunctionOption is one function a connected MCP server offers.
+type MCPFunctionOption struct {
+	Server   string `json:"server"`
+	Name     string `json:"name"`
+	Title    string `json:"title,omitempty"`
+	ReadOnly bool   `json:"read_only,omitempty"`
 }
 
 // AccessPreferences is the default sandbox access settings for new sessions.

@@ -267,6 +267,12 @@
     .markdown-body code { color: #c9d1d9; background: #0d1117; border-radius: .25rem; padding: .1rem .25rem; }
     .markdown-body pre { background: #0d1117; color: #c9d1d9; border-radius: .45rem; padding: .75rem; overflow: auto; white-space: pre; }
     .tool-progress { display: grid; gap: .35rem; font-size: .85rem; }
+    .tool-approval { margin-top: .5rem; padding: .5rem .6rem; border: 1px solid var(--bs-warning-border-subtle); border-radius: .35rem; background: var(--bs-warning-bg-subtle); color: var(--bs-body-color); display: grid; gap: .4rem; min-width: 0; }
+    .tool-approval-heading { display: flex; align-items: baseline; gap: .4rem; font-size: .9rem; overflow-wrap: anywhere; }
+    .tool-approval-heading .bi { color: var(--bs-warning-text-emphasis); }
+    .tool-approval-detail { margin: 0; max-height: 14rem; overflow: auto; padding: .4rem .5rem; font-size: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bs-body-bg); border: 1px solid var(--bs-border-color); border-radius: .25rem; }
+    .tool-approval-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+    .tool-approval-actions .btn[class*="btn-outline-"]:not(:hover):not(:active) { background: var(--bs-body-bg); }
     .tool-progress-goal { overflow-wrap: anywhere; }
     .tool-progress-steps { margin: 0; padding-left: 1.4rem; max-height: 12rem; overflow: auto; color: var(--bs-secondary-color); overflow-wrap: anywhere; }
     .tool-progress-current { display: flex; align-items: center; gap: .45rem; overflow-wrap: anywhere; }
@@ -626,6 +632,13 @@
     .settings-profile-row { grid-template-columns: minmax(0, 1fr) auto; }
     .settings-profile-row.active { border-color: var(--bs-primary); background: var(--bs-primary-bg-subtle); }
     .settings-rule-list { display: grid; gap: .35rem; }
+    .tool-permission-rule { display: grid; gap: .25rem; padding: .45rem; border: 1px solid var(--bs-border-color); border-radius: .35rem; }
+    .tool-permission-rule-row { display: grid; grid-template-columns: minmax(9rem, 12rem) minmax(10rem, 1fr) 8rem auto; gap: .35rem; align-items: center; }
+    .tool-permission-rule-summary { font-size: .8rem; color: var(--bs-secondary-color); overflow-wrap: anywhere; }
+    @media (max-width: 680px) {
+      .tool-permission-rule-row { grid-template-columns: minmax(0, 1fr) 7.5rem auto; }
+      .tool-permission-pattern { grid-column: 1 / -1; grid-row: 2; }
+    }
     .settings-rule-row { display: grid; grid-template-columns: minmax(12rem, 1fr) 8rem auto; gap: .35rem; align-items: center; }
     .settings-tool-defaults { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: .75rem; }
     .settings-tool-group { min-width: 0; border: 1px solid var(--bs-border-color); border-radius: .35rem; background: var(--bs-body-bg); }

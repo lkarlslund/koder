@@ -4791,6 +4791,38 @@ function timeoutLabel(value) {
         toolApprovalPending(tool) {
           return this.toolCallID(tool) && toolStatus(tool) === 'awaiting_approval';
         },
+        // toolApprovalTarget names what an approval decides: an MCP call's
+        // server/function, or the tool's title.
+        toolApprovalTarget(tool) {
+          const args = toolArgs(tool);
+          if (String(tool?.tool || tool?.Tool || '') === 'mcp' && args.server && args.tool) return args.server + '/' + args.tool;
+          return this.toolTitle(tool);
+        },
+        // toolApprovalDetail is what the call would do, shown before it is
+        // approved: an MCP call's arguments, a command, or the other arguments.
+        toolApprovalDetail(tool) {
+          const args = toolArgs(tool);
+          let text = '';
+          if (String(tool?.tool || tool?.Tool || '') === 'mcp') {
+            try { text = JSON.stringify(JSON.parse(args.arguments_raw || '{}'), null, 2); } catch (_) { text = String(args.arguments_raw || ''); }
+            if (text === '{}') text = '';
+          } else if (args.command || args.cmd) {
+            text = String(args.command || args.cmd);
+          } else {
+            const rest = {...args};
+            delete rest.description;
+            if (Object.keys(rest).length) text = JSON.stringify(rest, null, 2);
+          }
+          return text.length > 6000 ? text.slice(0, 6000) + '\n…' : text;
+        },
+        // answerApproval answers a pending tool call. scope is "once",
+        // "session" (allow the same call for the rest of the session), or
+        // "always" (save a rule for the call in Settings > Permissions).
+        answerApproval(toolCallID, verb, scope = 'once') {
+          if (!toolCallID) return;
+          this.rpc(verb, {tool_call_id: toolCallID, scope})
+            .catch(err => this.showToast(err.message || verb + ' failed'));
+        },
         toolResultHTML(tool) { return renderToolResult(tool); },
         // toolErrorLine is the short failure reason shown inline under a failed
         // tool, so the user sees why it failed without opening the inspector.
@@ -6722,6 +6754,10 @@ function timeoutLabel(value) {
 		  if (!Array.isArray(this.settings.skills.items)) this.settings.skills.items = [];
 		  if (!Array.isArray(this.settings.skills.roots)) this.settings.skills.roots = [];
 		  if (!Array.isArray(this.settings.skills.disabled_paths)) this.settings.skills.disabled_paths = [];
+		  if (!this.settings.tool_permissions) this.settings.tool_permissions = {policy: null, mcp_functions: []};
+		  if (!this.settings.tool_permissions.policy) this.settings.tool_permissions.policy = {default: 'allow', ask_read_only_mcp: false, rules: []};
+		  if (!Array.isArray(this.settings.tool_permissions.policy.rules)) this.settings.tool_permissions.policy.rules = [];
+		  if (!Array.isArray(this.settings.tool_permissions.mcp_functions)) this.settings.tool_permissions.mcp_functions = [];
 		  this.browserStatus = this.settings.browser_runtime || this.browserStatus;
 		  delete this.settings.browser_runtime;
           this.applyTTSSettings(this.settings.ui.tts);
@@ -6762,7 +6798,72 @@ function timeoutLabel(value) {
 		normalizeSettingsTab(tab) {
 		  return {general: 'overview', providers: 'integrations', codex: 'backends', claude: 'backends', browser: 'tools', mcp: 'integrations', security: 'voice', tts: 'voice', compaction: 'conversation', thinking: 'conversation'}[tab] || tab || 'overview';
 		},
-		settingsTabs() { return ['overview', 'models', 'integrations', 'backends', 'tools', 'search', 'skills', 'memory', 'voice', 'conversation', 'access', 'prompts']; },
+		settingsTabs() { return ['overview', 'models', 'integrations', 'backends', 'tools', 'search', 'skills', 'memory', 'voice', 'conversation', 'access', 'permissions', 'prompts']; },
+		// The tool permission editor. Rules are a tree read from the most
+		// specific level down; the server applies them, these only describe.
+		toolPermissionActions() { return [{value: 'allow', label: 'Run'}, {value: 'ask', label: 'Ask first'}, {value: 'deny', label: 'Refuse'}]; },
+		addToolPermissionRule() {
+		  this.settings?.tool_permissions?.policy?.rules?.push({tool: 'mcp', pattern: '*', action: 'ask'});
+		},
+		deleteToolPermissionRule(idx) {
+		  this.settings?.tool_permissions?.policy?.rules?.splice(idx, 1);
+		},
+		toolPermissionToolLabel(tool) {
+		  if (tool === '*') return 'Any tool';
+		  if (tool === 'mcp') return 'MCP functions';
+		  const item = (this.settings?.tool_defaults || []).find(item => item.tool === tool);
+		  return item?.label || tool;
+		},
+		// toolPermissionToolOptions lists MCP, the native tools, and "any
+		// tool", keeping a rule's own tool even if it is not registered.
+		toolPermissionToolOptions(rule) {
+		  const native = (this.settings?.tool_defaults || [])
+			.filter(item => item.tool && item.tool !== 'mcp')
+			.map(item => ({value: item.tool, label: item.label || item.tool}))
+			.sort((a, b) => a.label.localeCompare(b.label));
+		  const options = [{value: 'mcp', label: 'MCP functions'}, ...native, {value: '*', label: 'Any tool'}];
+		  if (rule?.tool && !options.some(option => option.value === rule.tool)) options.push({value: rule.tool, label: rule.tool});
+		  return options;
+		},
+		toolPermissionMCPTargets() {
+		  const targets = [];
+		  for (const fn of this.settings?.tool_permissions?.mcp_functions || []) {
+			const server = fn.server + '/*';
+			if (!targets.includes(server)) targets.push(server);
+			targets.push(fn.server + '/' + fn.name);
+		  }
+		  return targets;
+		},
+		toolPermissionPatternPlaceholder(rule) {
+		  if (rule?.tool === 'mcp') return 'server/function, server/*, or *';
+		  if (rule?.tool === 'bash' || rule?.tool === 'exec_command') return 'Command, such as git push*';
+		  return '* for every call';
+		},
+		// toolPermissionRuleSummary says in words what a rule does.
+		toolPermissionRuleSummary(rule) {
+		  const verb = {allow: 'Runs', ask: 'Asks before running', deny: 'Refuses'}[rule?.action] || 'Applies to';
+		  const pattern = String(rule?.pattern || '').trim();
+		  const every = !pattern || pattern === '*';
+		  const wildcard = /(^|[^\\])[*?]/.test(pattern);
+		  let subject;
+		  if (rule?.tool === '*') {
+			subject = every ? 'every tool call' : 'tool calls matching ' + pattern;
+		  } else if (rule?.tool === 'mcp') {
+			const server = pattern.endsWith('/*') ? pattern.slice(0, -2) : '';
+			if (every) subject = 'every MCP function';
+			else if (server && !/[*?]/.test(server)) subject = 'every function of the ' + server + ' MCP server';
+			else if (wildcard) subject = 'MCP functions matching ' + pattern;
+			else subject = 'the MCP function ' + pattern;
+		  } else {
+			const label = this.toolPermissionToolLabel(rule?.tool);
+			subject = every ? 'every ' + label + ' call' : label + ' calls matching ' + pattern;
+		  }
+		  let text = verb + ' ' + subject + '.';
+		  if (rule?.tool === 'mcp' && rule?.action === 'ask' && (every || wildcard) && !this.settings?.tool_permissions?.policy?.ask_read_only_mcp) {
+			text += ' Functions their server marks read-only run without asking.';
+		  }
+		  return text;
+		},
 		searchProviders() { return this.settings?.search?.providers || []; },
 		moveSearchProvider(index, delta) {
 		  const list = this.searchProviders();
@@ -6867,10 +6968,10 @@ function timeoutLabel(value) {
 		  }).catch(err => { this.memoryStatus = err.message; });
 		},
         settingsTabLabel(tab) {
-		  return {overview: 'Overview', models: 'Models', integrations: 'Integrations', backends: 'Backends', tools: 'Tools', search: 'Search', skills: 'Skills', memory: 'Memory', voice: 'Voice & devices', conversation: 'Conversation', access: 'Access', prompts: 'Prompts'}[tab] || tab;
+		  return {overview: 'Overview', models: 'Models', integrations: 'Integrations', backends: 'Backends', tools: 'Tools', search: 'Search', skills: 'Skills', memory: 'Memory', voice: 'Voice & devices', conversation: 'Conversation', access: 'Access', permissions: 'Permissions', prompts: 'Prompts'}[tab] || tab;
         },
 		settingsTabIcon(tab) {
-		  return {overview: 'bi-grid', models: 'bi-cpu', integrations: 'bi-plug', backends: 'bi-terminal', tools: 'bi-tools', search: 'bi-search', skills: 'bi-stars', memory: 'bi-journal-text', voice: 'bi-mic', conversation: 'bi-chat-square-text', access: 'bi-shield-lock', prompts: 'bi-braces-asterisk'}[tab] || 'bi-gear';
+		  return {overview: 'bi-grid', models: 'bi-cpu', integrations: 'bi-plug', backends: 'bi-terminal', tools: 'bi-tools', search: 'bi-search', skills: 'bi-stars', memory: 'bi-journal-text', voice: 'bi-mic', conversation: 'bi-chat-square-text', access: 'bi-shield-lock', permissions: 'bi-shield-check', prompts: 'bi-braces-asterisk'}[tab] || 'bi-gear';
 		},
         settingsTabDescription(tab) {
           return {
@@ -6885,6 +6986,7 @@ function timeoutLabel(value) {
 			voice: 'Speech output and registered Android devices',
 			conversation: this.settings?.compaction?.current_selection_text || 'Turn limits, context management, and reasoning',
             access: 'Default sandbox access for new sessions',
+			permissions: 'Which tool calls run, ask you first, or are refused',
 			prompts: 'Advanced system prompt overrides',
           }[tab] || '';
         },
@@ -7906,6 +8008,7 @@ function timeoutLabel(value) {
               mcp_servers: source.mcp_servers,
               access: source.access,
               tool_defaults: source.tool_defaults,
+              tool_permissions: source.tool_permissions ? {policy: source.tool_permissions.policy} : undefined,
 			  skills: {
 				disabled_paths: source.skills?.disabled_paths || [],
 				catalog_max_chars: source.skills?.catalog_max_chars || 12000,

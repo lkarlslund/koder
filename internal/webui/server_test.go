@@ -2928,7 +2928,7 @@ func TestIndexServesHTML(t *testing.T) {
 		!strings.Contains(fullPage, `reasoningDisplayText(step)`) {
 		t.Fatalf("expected reasoning summary to render live token count and optional caveman view")
 	}
-	if !strings.Contains(fullPage, `toolApprovalPending(tool)`) || !strings.Contains(fullPage, `rpc('approve', {tool_call_id: toolCallID(tool)})`) || !strings.Contains(fullPage, `rpc('deny', {tool_call_id: toolCallID(tool)})`) {
+	if !strings.Contains(fullPage, `toolApprovalPending(tool)`) || !strings.Contains(fullPage, `answerApproval(toolCallID(tool), 'approve', 'once')`) || !strings.Contains(fullPage, `answerApproval(toolCallID(tool), 'approve', 'session')`) || !strings.Contains(fullPage, `answerApproval(toolCallID(tool), 'deny', 'once')`) {
 		t.Fatalf("expected pending tool approval cards to expose approve and deny actions inline")
 	}
 	if !strings.Contains(fullPage, `toolCancelable(tool)`) || !strings.Contains(fullPage, `cancelTool(tool)`) || !strings.Contains(fullPage, `this.rpc('cancel_tool', {tool_call_id: toolCallID})`) {
@@ -3127,7 +3127,7 @@ func TestIndexServesHTML(t *testing.T) {
 		!strings.Contains(document, `toggle-switch-track`) {
 		t.Fatalf("expected tools settings and boolean preferences to use shared toggle sliders")
 	}
-	if !strings.Contains(fullPage, `settingsTabs() { return ['overview', 'models', 'integrations', 'backends', 'tools', 'search', 'skills', 'memory', 'voice', 'conversation', 'access', 'prompts']; }`) ||
+	if !strings.Contains(fullPage, `settingsTabs() { return ['overview', 'models', 'integrations', 'backends', 'tools', 'search', 'skills', 'memory', 'voice', 'conversation', 'access', 'permissions', 'prompts']; }`) ||
 		!strings.Contains(document, `data-settings-open`) ||
 		!strings.Contains(document, `settingsTabIssueCount(tab)`) ||
 		!strings.Contains(fullPage, `settings_health`) ||

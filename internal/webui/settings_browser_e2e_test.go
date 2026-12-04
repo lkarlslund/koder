@@ -41,7 +41,7 @@ func TestSettingsBrowserNavigationGroupsConfigurationByDomain(t *testing.T) {
 		chromedp.WaitVisible(`[data-settings-open]`, chromedp.ByQuery),
 		chromedp.Click(`[data-settings-open]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`.settings-dialog`, chromedp.ByQuery),
-		chromedp.Poll(`document.querySelectorAll('[data-settings-tab]').length === 12`, nil),
+		chromedp.Poll(`document.querySelectorAll('[data-settings-tab]').length === 13`, nil),
 		chromedp.Poll(`document.querySelector('.settings-form').textContent.includes('Theme')`, nil),
 		chromedp.Poll(`Number(document.querySelector('[data-settings-open] .badge').textContent) > 0`, nil),
 		chromedp.Poll(`getComputedStyle(document.querySelector('.settings-setup-label')).display === 'none'`, nil),
@@ -53,7 +53,7 @@ func TestSettingsBrowserNavigationGroupsConfigurationByDomain(t *testing.T) {
 	if err := chromedp.Run(browserCtx, chromedp.Evaluate(`Array.from(document.querySelectorAll('[data-settings-tab]')).map(node => node.textContent.trim().replace(/\s+/g, ' '))`, &labels)); err != nil {
 		t.Fatalf("read settings navigation: %v", err)
 	}
-	wantLabels := []string{"Overview", "Models", "Integrations", "Backends", "Tools", "Search", "Skills", "Memory", "Voice & devices", "Conversation", "Access", "Prompts"}
+	wantLabels := []string{"Overview", "Models", "Integrations", "Backends", "Tools", "Search", "Skills", "Memory", "Voice & devices", "Conversation", "Access", "Permissions", "Prompts"}
 	if len(labels) != len(wantLabels) {
 		t.Fatalf("settings tabs = %#v, want %#v", labels, wantLabels)
 	}

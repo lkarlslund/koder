@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
@@ -476,6 +477,10 @@ func (c *Controller) SavePreferences(ctx context.Context, prefs PreferencesState
 	}
 	applyToolDefaultPreferences(&next, prefs.ToolDefaults)
 	applyBrowserToolDefaults(&next)
+	if err := applyToolPermissionPreferences(&next, prefs.ToolPermissions); err != nil {
+		c.mu.Unlock()
+		return PreferencesState{}, err
+	}
 	if err := applySkillsPreferences(&next, prefs.Skills); err != nil {
 		c.mu.Unlock()
 		return PreferencesState{}, err
@@ -1418,6 +1423,10 @@ func (c *Controller) preferencesStateLocked(ctx context.Context) (PreferencesSta
 		Search:         searchPreferencesFromConfig(c.cfg.Search),
 		Health:         c.settingsHealthLocked(),
 	}
+	state.ToolPermissions = &ToolPermissionPreferences{
+		Policy:       c.cfg.ToolPermissions,
+		MCPFunctions: mcpFunctionOptions(c.agent),
+	}
 	for idx := range state.ModelConfigs {
 		state.ModelConfigs[idx] = decorateModelConfigPreference(c.cfg, state.ModelOverlays, state.ModelConfigs[idx])
 	}
@@ -1895,6 +1904,33 @@ func mcpPreferencesFromConfig(src map[string]config.MCPServer) []MCPServerPrefer
 			BearerTokenEnv:       strings.TrimSpace(server.BearerTokenEnv),
 		})
 	}
+	return out
+}
+
+func applyToolPermissionPreferences(cfg *config.Config, prefs *ToolPermissionPreferences) error {
+	if prefs == nil {
+		return nil
+	}
+	policy := prefs.Policy.Normalize()
+	if err := policy.Validate(); err != nil {
+		return fmt.Errorf("tool permissions: %w", err)
+	}
+	cfg.ToolPermissions = policy
+	return nil
+}
+
+func mcpFunctionOptions(engine *agent.Engine) []MCPFunctionOption {
+	if engine == nil {
+		return []MCPFunctionOption{}
+	}
+	descriptors := engine.ListMCPTools()
+	out := make([]MCPFunctionOption, 0, len(descriptors))
+	for _, desc := range descriptors {
+		out = append(out, MCPFunctionOption{Server: desc.ServerID, Name: desc.Name, Title: desc.Title, ReadOnly: desc.ReadOnlyHint})
+	}
+	slices.SortFunc(out, func(a, b MCPFunctionOption) int {
+		return cmp.Or(strings.Compare(a.Server, b.Server), strings.Compare(a.Name, b.Name))
+	})
 	return out
 }
 
