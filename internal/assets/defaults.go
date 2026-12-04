@@ -24,6 +24,18 @@ func DefaultContent(target string) ([]byte, error) {
 	return content, nil
 }
 
+// IsDefaultSkill reports whether Koder ships a skill in the directory name,
+// so a skill someone else put in the managed skills folder is not taken
+// for one of Koder's own.
+func IsDefaultSkill(name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" || strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
+		return false
+	}
+	_, err := fs.Stat(defaultsFS, "defaults/skills/"+name+"/SKILL.md")
+	return err == nil
+}
+
 // UserDefaults returns the embedded defaults managed under the configured asset root.
 func UserDefaults() ([]Asset, error) {
 	var out []Asset

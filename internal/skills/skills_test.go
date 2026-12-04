@@ -21,11 +21,12 @@ func TestDiscoverPrefersNearestProjectSkill(t *testing.T) {
 	writeSkill(t, filepath.Join(repo, "pkg", ".agents", "skills", "dup", fileName), "dup", "nearest")
 	writeSkill(t, filepath.Join(home, ".agents", "skills", "dup", fileName), "dup", "user")
 	writeSkill(t, filepath.Join(home, ".agents", "skills", "global-only", fileName), "global-only", "global")
-	writeSkill(t, filepath.Join(home, ".koder", "skills", "managed-only", fileName), "managed-only", "managed")
+	writeSkill(t, filepath.Join(home, ".koder", "skills", "browser", fileName), "browser", "managed")
+	writeSkill(t, filepath.Join(home, ".koder", "skills", "mediaops", fileName), "mediaops", "not shipped")
 
 	items := DiscoverWithOptions(cwd, DiscoverOptions{ProjectRoot: repo})
-	if len(items) != 3 {
-		t.Fatalf("expected 3 skills, got %d: %s", len(items), DebugString(items))
+	if len(items) != 4 {
+		t.Fatalf("expected 4 skills, got %d: %s", len(items), DebugString(items))
 	}
 	if items[0].Name != "dup" || !strings.Contains(items[0].Path, filepath.Join("pkg", ".agents", "skills", "dup", fileName)) {
 		t.Fatalf("expected nearest project dup skill first, got %#v", items[0])
@@ -33,8 +34,12 @@ func TestDiscoverPrefersNearestProjectSkill(t *testing.T) {
 	if items[1].Name != "global-only" || items[1].Scope != ScopeUser {
 		t.Fatalf("expected user-global skill second, got %#v", items[1])
 	}
-	if items[2].Name != "managed-only" || items[2].Scope != ScopeManaged {
-		t.Fatalf("expected managed user skill third, got %#v", items[2])
+	if items[2].Name != "browser" || items[2].Scope != ScopeManaged {
+		t.Fatalf("expected the shipped browser skill third as built in, got %#v", items[2])
+	}
+	// A skill Koder does not ship is the user's own, even in its folder.
+	if items[3].Name != "mediaops" || items[3].Scope != ScopeUser {
+		t.Fatalf("expected the unshipped skill in the managed folder as shared, got %#v", items[3])
 	}
 }
 

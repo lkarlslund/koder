@@ -45,7 +45,8 @@ focused references that are loaded only when relevant.
 
 - Project skill: `<project>/.agents/skills/<skill-name>/`
 - Shared skill: `~/.agents/skills/<skill-name>/`
-- Koder-managed built-in: `~/.koder/skills/<skill-name>/`
+
+Never create skills in `~/.koder/skills`: Koder installs its own skills there.
 
 Prefer `~/.agents/skills` when the user wants one library shared by compatible hosts.
 Respect a user-specified location. Do not move or rename an existing skill unless asked.

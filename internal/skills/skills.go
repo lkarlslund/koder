@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lkarlslund/koder/internal/agents"
+	"github.com/lkarlslund/koder/internal/assets"
 	"github.com/lkarlslund/koder/internal/config"
 	"github.com/lkarlslund/koder/internal/fsutil"
 	"github.com/lkarlslund/koder/internal/textutil"
@@ -147,7 +148,13 @@ func InspectWithOptions(workdir string, opts DiscoverOptions) Catalog {
 				continue
 			}
 			seenFiles[canonicalPath] = struct{}{}
-			skill, parseErr := parsedSkills.load(skillPath, info, root.Scope, root.Path, entry.Name())
+			scope := root.Scope
+			if scope == ScopeManaged && !assets.IsDefaultSkill(entry.Name()) {
+				// Only skills Koder ships are built in; anything else
+				// put in the managed folder is the user's own.
+				scope = ScopeUser
+			}
+			skill, parseErr := parsedSkills.load(skillPath, info, scope, root.Path, entry.Name())
 			skill.Enabled = !pathDisabled(skill, disabled)
 			if parseErr != nil {
 				skill.Error = parseErr.Error()
