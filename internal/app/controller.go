@@ -1454,14 +1454,30 @@ func (c *Controller) eventForSelectedExec(ctx context.Context, owner *sessionpkg
 
 // SendPromptWithKindSelection enqueues a prompt with the given delivery kind for the selected chat.
 func (c *Controller) SendPromptWithKindSelection(ctx context.Context, selection Selection, kind chat.QueueKind, text string, drafts []attachment.Draft) error {
-	_, _, chatRecord, rt, err := c.resolveSelectedRuntimeWithoutTouch(ctx, selection, true)
+	owner, _, chatRecord, rt, err := c.resolveSelectedRuntimeWithoutTouch(ctx, selection, true)
 	if err != nil {
 		return err
 	}
 	if err := c.validateChatModelAvailable(ctx, chatRecord); err != nil {
 		return err
 	}
-	return c.enqueuePrompt(rt, text, kind, drafts)
+	if err := c.enqueuePrompt(rt, text, kind, drafts); err != nil {
+		return err
+	}
+	markSessionUsed(ctx, owner)
+	return nil
+}
+
+// markSessionUsed records that the user just gave the session work, so the
+// session picker, which lists sessions by when they were last used, moves it
+// up. Opening a chat records this too (TouchSelection).
+func markSessionUsed(ctx context.Context, owner *sessionpkg.Session) {
+	if owner == nil {
+		return
+	}
+	if _, err := owner.UpdateSession(ctx, func(*domain.Session) {}); err != nil {
+		slog.Warn("record session use", "session_id", owner.Snapshot().Session.ID, "error", err)
+	}
 }
 
 func (c *Controller) enqueuePrompt(rt *chat.Chat, text string, kind chat.QueueKind, drafts []attachment.Draft) error {
@@ -1598,11 +1614,15 @@ func (c *Controller) ResolveOfferedFile(ctx context.Context, token string) (offe
 
 // ContinueForSelection asks the selected chat to continue.
 func (c *Controller) ContinueForSelection(ctx context.Context, selection Selection, note string) error {
-	_, _, _, rt, err := c.resolveSelectedRuntimeWithoutTouch(ctx, selection, true)
+	owner, _, _, rt, err := c.resolveSelectedRuntimeWithoutTouch(ctx, selection, true)
 	if err != nil {
 		return err
 	}
-	return continueRuntime(rt, note)
+	if err := continueRuntime(rt, note); err != nil {
+		return err
+	}
+	markSessionUsed(ctx, owner)
+	return nil
 }
 
 func continueRuntime(rt *chat.Chat, note string) error {

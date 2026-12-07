@@ -840,6 +840,7 @@ func (c *Controller) runVoiceChatTurn(ctx context.Context, sessionID, chatID, te
 	updates, unsubscribe := runtime.Subscribe()
 	defer unsubscribe()
 	runtime.Enqueue(phoneQueueItem(text, validated, options.ReplyMode, pacing))
+	markSessionUsed(ctx, owner)
 	started := false
 	workingSent := false
 	workingTargetID := ""
@@ -1081,7 +1082,6 @@ func (c *Controller) DelegateVoice(ctx context.Context, sessionID, text string) 
 	if err != nil {
 		return voice.DelegationResult{}, err
 	}
-	_ = owner
 	if err := runtime.EnsureTimeline(ctx); err != nil {
 		return voice.DelegationResult{}, err
 	}
@@ -1101,6 +1101,7 @@ func (c *Controller) DelegateVoice(ctx context.Context, sessionID, text string) 
 	if err := c.enqueuePrompt(runtime, text, chat.QueueKindUser, nil); err != nil {
 		return voice.DelegationResult{}, err
 	}
+	markSessionUsed(ctx, owner)
 	turnStarted := false
 
 	for {
