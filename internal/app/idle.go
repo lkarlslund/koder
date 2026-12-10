@@ -8,7 +8,8 @@ import (
 )
 
 // BusyReason says why Koder is working, or returns "" when no loaded chat is
-// running, queued or waiting for approval and no exec session is running.
+// running, has queued input it will start, or waits for approval, and no exec
+// session is running.
 func (c *Controller) BusyReason(ctx context.Context) string {
 	if c == nil || c.agent == nil {
 		return ""
@@ -23,7 +24,10 @@ func (c *Controller) BusyReason(ctx context.Context) string {
 				continue
 			}
 			working := status.Busy || status.State == chattool.RunStateRunning || status.State == chattool.RunStateWaitingApproval
-			if working || status.QueuedInputs > 0 || status.PendingApprovals > 0 {
+			// An archived chat never starts its queue, so what is left
+			// queued there is not work about to happen.
+			queued := status.QueuedInputs > 0 && !chatRecord.Archived
+			if working || queued || status.PendingApprovals > 0 {
 				return fmt.Sprintf("chat %s is %s", chatRecord.ID, status.State)
 			}
 		}
