@@ -78,17 +78,19 @@ func TestPermittedBrowserURLHonorsReadAccess(t *testing.T) {
 }
 
 func TestBrowserDefinitionsRequireRuntimeService(t *testing.T) {
-	if _, enabled := tools.DefinitionFor(tools.BrowserStatus, tools.Runtime{}); enabled {
+	if _, enabled := tools.DefinitionFor(tools.Browser, tools.Runtime{}); enabled {
 		t.Fatal("browser definition should be hidden without browser service")
 	}
-	if _, enabled := tools.DefinitionFor(tools.BrowserStatus, tools.Runtime{Browser: fakeBrowser{}}); !enabled {
+	def, enabled := tools.DefinitionFor(tools.Browser, tools.Runtime{Browser: fakeBrowser{}})
+	if !enabled {
 		t.Fatal("browser definition should be exposed with browser service")
 	}
-	if _, enabled := tools.DefinitionFor(tools.BrowserTask, tools.Runtime{Browser: fakeBrowser{}}); enabled {
-		t.Fatal("browser task should be hidden when the browser lacks task capability")
+	if strings.Contains(string(def.Function.Parameters), `"task"`) {
+		t.Fatal("the task action should be hidden when the browser lacks task capability")
 	}
-	if _, enabled := tools.DefinitionFor(tools.BrowserTask, tools.Runtime{Browser: taskBrowser{}}); !enabled {
-		t.Fatal("browser task should be exposed with task capability")
+	def, _ = tools.DefinitionFor(tools.Browser, tools.Runtime{Browser: taskBrowser{}})
+	if !strings.Contains(string(def.Function.Parameters), `"task"`) {
+		t.Fatal("the task action should be offered with task capability")
 	}
 }
 
@@ -111,24 +113,70 @@ func TestBrowserDefinitionsExposeResourceTools(t *testing.T) {
 	for _, def := range defs {
 		names[def.Function.Name] = string(def.Function.Parameters)
 	}
-	for _, kind := range []tools.ID{
-		tools.BrowserStatus, tools.BrowserTabs, tools.BrowserNavigation, tools.BrowserPage,
+	if names[tools.Browser.String()] == "" {
+		t.Fatal("missing the browser tool definition")
+	}
+	for _, legacy := range []tools.ID{
+		tools.BrowserStatus, tools.BrowserTask, tools.BrowserTabs, tools.BrowserNavigation, tools.BrowserPage,
 		tools.BrowserInteract, tools.BrowserCapture, tools.BrowserConsole, tools.BrowserEvaluate,
 		tools.BrowserNetwork, tools.BrowserDownloads,
+		tools.BrowserTabList, tools.BrowserNavigate, tools.BrowserClick, tools.BrowserScreenshot, tools.BrowserRequests, tools.BrowserDownload,
 	} {
-		if names[kind.String()] == "" {
-			t.Errorf("missing browser resource definition %s", kind)
-		}
-	}
-	for _, legacy := range []tools.ID{tools.BrowserTabList, tools.BrowserNavigate, tools.BrowserClick, tools.BrowserScreenshot, tools.BrowserRequests, tools.BrowserDownload} {
 		if _, ok := names[legacy.String()]; ok {
-			t.Errorf("legacy browser operation remained visible: %s", legacy)
+			t.Errorf("retired browser tool remained visible: %s", legacy)
 		}
 	}
-	for _, action := range []string{"click", "fill", "drag", "upload"} {
-		if !strings.Contains(names[tools.BrowserInteract.String()], `"`+action+`"`) {
-			t.Errorf("browser_interact is missing %q: %s", action, names[tools.BrowserInteract.String()])
+	for _, action := range []string{"open", "tabs", "switch_tab", "goto", "snapshot", "click", "fill", "select_option", "drag", "upload", "screenshot", "evaluate", "status"} {
+		if !strings.Contains(names[tools.Browser.String()], `"`+action+`"`) {
+			t.Errorf("browser is missing %q: %s", action, names[tools.Browser.String()])
 		}
+	}
+}
+
+// engineBrowser is a browser service with several engines, of which only
+// some are enabled.
+type engineBrowser struct {
+	fakeBrowser
+	opened *string
+}
+
+func (engineBrowser) EnabledEngines() []string {
+	return []string{browserapi.EngineChrome, browserapi.EngineObscura}
+}
+
+func (b engineBrowser) NewTabIn(_ context.Context, _ browserapi.Chat, engine, url string) (browserapi.Tab, error) {
+	*b.opened = engine
+	return browserapi.Tab{ID: "tab-1", URL: url, Browser: engine, Selected: true, Owned: true}, nil
+}
+
+func TestBrowserToolOffersEnabledEnginesAndOpensInOne(t *testing.T) {
+	var opened string
+	service := engineBrowser{opened: &opened}
+	def, ok := tools.DefinitionFor(tools.Browser, tools.Runtime{Browser: service})
+	if !ok {
+		t.Fatal("browser tool should be offered")
+	}
+	params := string(def.Function.Parameters)
+	if !strings.Contains(params, `"enum":["chrome","obscura"]`) {
+		t.Fatalf("browser enum should list the enabled engines: %s", params)
+	}
+	if strings.Contains(def.Function.Description, "user_chrome:") || !strings.Contains(def.Function.Description, "obscura:") {
+		t.Fatalf("description should describe only the enabled engines: %s", def.Function.Description)
+	}
+
+	runtime := tools.Runtime{Browser: service, SessionID: "session-1", ChatID: "chat-1"}
+	if _, err := tools.Call(t.Context(), tools.Options{Runtime: runtime, Request: tools.Request{
+		Tool: tools.Browser, Args: map[string]string{"action": "open", "url": "https://example.com"},
+	}}); err == nil || !strings.Contains(err.Error(), "browser") {
+		t.Fatalf("open without a browser should be rejected, got %v", err)
+	}
+	if _, err := tools.Call(t.Context(), tools.Options{Runtime: runtime, Request: tools.Request{
+		Tool: tools.Browser, Args: map[string]string{"action": "open", "browser": "obscura", "url": "https://example.com"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if opened != browserapi.EngineObscura {
+		t.Fatalf("open went to %q, want obscura", opened)
 	}
 }
 

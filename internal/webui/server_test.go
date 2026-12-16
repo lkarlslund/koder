@@ -2307,7 +2307,7 @@ func TestIndexServesHTML(t *testing.T) {
 	for _, canonicalRenderer := range []string{
 		`kind === 'present' && toolAction(tool) === 'media'`,
 		`kind === 'present' && toolAction(tool) === 'file'`,
-		`kind === 'browser_capture' && (toolAction(tool) === 'screenshot'`,
+		`(kind === 'browser_capture' || kind === 'browser') && (toolAction(tool) === 'screenshot'`,
 		`kind === 'chats' && ['queue', 'steer', 'interrupt'].includes(toolAction(tool))`,
 	} {
 		if !strings.Contains(fullPage, canonicalRenderer) {

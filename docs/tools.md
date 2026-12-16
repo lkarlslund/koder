@@ -21,14 +21,7 @@ runtime resource:
 | `tasks` | `list`, `create`, `update`, `next`, `archive`, `restore`, `delete` |
 | `chats` | `list`, `start`, `send`, `cancel`, `archive`, `restore`, `rename`, `cleanup` |
 | `exec_session` | `list`, `status`, `wait`, `send_input`, `resize`, `terminate`, `cleanup` |
-| `browser_tabs` | `list`, `create`, `claim`, `select`, `close` |
-| `browser_task` | Complete one bounded outcome using lightweight automation with managed-browser fallback |
-| `browser_navigation` | `goto`, `back`, `forward`, `reload` |
-| `browser_page` | `snapshot`, `find`, `wait` |
-| `browser_interact` | `click`, `fill`, `type`, `press`, `select`, `check`, `uncheck`, `hover`, `drag`, `scroll`, `upload` |
-| `browser_capture` | `screenshot`, `image`, `pdf` |
-| `browser_network` | `list`, `get_request`, `get_response_body` |
-| `browser_downloads` | `list`, `get` |
+| `browser` | `open`, `tabs`, `switch_tab`, `claim_tab`, `close_tab`, `goto`, `back`, `forward`, `reload`, `snapshot`, `find`, `wait`, `click`, `fill`, `type`, `press`, `select_option`, `check`, `uncheck`, `hover`, `drag`, `scroll`, `upload`, `evaluate`, `console`, `screenshot`, `image`, `pdf`, `requests`, `request`, `response_body`, `downloads`, `download`, `status`, `task` |
 | `present` | `content`, `media`, `file` |
 | `cron` | `create`, `list`, `delete` |
 | `phone_photos` | `search`, `thumbnails`, `view`, `transfer` |
@@ -130,11 +123,19 @@ rendering.
 
 When old history is sent back to a provider, Koder translates it to the canonical
 resource/action identity in memory. Stored data is not rewritten. For example,
-`browser_tab_close` replays as `browser_tabs` with `action=close`, and old `bash`
-calls replay as `exec_command`.
+`browser_tab_close` replays as `browser` with `action=close_tab`, and old `bash`
+calls replay as `exec_command`. A call to a retired resource, such as
+`browser_tabs` with `action=create`, replays through the operation it ran, as
+`browser` with `action=open`.
+
+The `browser` tool drives several engines: Koder's sandboxed Chrome
+(`chrome`), the user's running Chrome (`user_chrome`) and an Obscura server
+Koder starts (`obscura`). `action=open` names the engine and its schema offers
+only the engines enabled in settings; every other action follows the chat's
+selected tab into the engine that tab lives in.
 
 For diagnostics, a call has both a resource name and an action-aware identity such
-as `browser_tabs.close`. Lifecycle records include `tool`, `action`, and
+as `browser.close_tab`. Lifecycle records include `tool`, `action`, and
 `tool_identity`. Filesystem and network checks still run in the delegated action
 handler, so consolidation does not broaden access.
 

@@ -662,6 +662,9 @@ type ActionRoute struct {
 	Action    string
 	Tool      ID
 	FixedArgs map[string]string
+	// Required lists arguments this action needs even though the operation
+	// it delegates to accepts calls without them.
+	Required []string
 }
 
 // ActionTool exposes a coherent resource API while delegating each action to
@@ -679,6 +682,9 @@ type ActionTool struct {
 	// DefaultAction accepts historical calls that predate the action field when
 	// a canonical resource reuses an older single-operation name.
 	DefaultAction string
+	// Describe, when set, adjusts the definition for the runtime after the
+	// action enum is filtered, or hides the resource by returning false.
+	Describe func(Runtime, ToolSpec) (ToolSpec, bool)
 }
 
 func (t ActionTool) ID() ID { return t.Kind }
@@ -697,6 +703,11 @@ func (t ActionTool) NormalizeArgs(args map[string]string) (map[string]string, er
 	delegate, _, ok := lookupWithSpec(legacy)
 	if !ok {
 		return nil, fmt.Errorf("%s action %q is unavailable", t.Kind, action)
+	}
+	for _, name := range t.routeRequired(action) {
+		if strings.TrimSpace(args[name]) == "" {
+			return nil, fmt.Errorf("%s action %q requires %s", t.Kind, action, name)
+		}
 	}
 	delegatedArgs := maps.Clone(args)
 	delete(delegatedArgs, "action")
@@ -781,7 +792,19 @@ func (t ActionTool) Definition(runtime Runtime, spec ToolSpec) (ToolSpec, bool) 
 		return ToolSpec{}, false
 	}
 	spec.Parameters = parameters
+	if t.Describe != nil {
+		return t.Describe(runtime, spec)
+	}
 	return spec, true
+}
+
+func (t ActionTool) routeRequired(action string) []string {
+	for _, route := range t.Routes {
+		if route.Action == action {
+			return route.Required
+		}
+	}
+	return nil
 }
 
 func (t ActionTool) legacyTool(action string) (ID, bool) {
@@ -863,9 +886,21 @@ func CanonicalRequest(req Request) Request {
 		registered = append(registered, registry[kind])
 	}
 	regMu.RUnlock()
+	// A call to a retired resource replays through the operation it ran, so
+	// it lands on the resource that serves that operation now.
 	for _, registeredTool := range registered {
 		actionTool, ok := registeredTool.(ActionTool)
-		if !ok {
+		if !ok || actionTool.Kind != req.Tool || !Info(actionTool.Kind).Legacy {
+			continue
+		}
+		if operation, _, err := actionTool.delegatedRequest(req); err == nil {
+			req = operation
+		}
+		break
+	}
+	for _, registeredTool := range registered {
+		actionTool, ok := registeredTool.(ActionTool)
+		if !ok || Info(actionTool.Kind).Legacy {
 			continue
 		}
 		if req.Tool == actionTool.Kind && strings.TrimSpace(req.Args["action"]) == "" && actionTool.DefaultAction != "" {

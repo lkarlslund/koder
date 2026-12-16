@@ -56,7 +56,7 @@ func TestWebFetchMarkdownAndRedirectMetadata(t *testing.T) {
 
 func TestWebFetchDefinitionDirectsRenderedPagesToBrowserTools(t *testing.T) {
 	spec := tools.Info(domain.ToolKindWebFetch)
-	for _, expected := range []string{"does not run JavaScript", "browser_tabs", "browser_navigation", "browser_page", "action=snapshot", "action=find"} {
+	for _, expected := range []string{"does not run JavaScript", "the browser tool", "action=open", "action=snapshot", "action=find"} {
 		if !strings.Contains(spec.Usage, expected) {
 			t.Fatalf("webfetch usage does not mention %q: %s", expected, spec.Usage)
 		}

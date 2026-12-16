@@ -1,73 +1,81 @@
 ---
 name: browser
-description: Automate the shared visible Chrome browser with Koder's native browser tools for navigation, interaction, screenshots, downloads, console inspection, and network diagnostics.
+description: Automate web browsers with Koder's native browser tool for navigation, interaction, screenshots, downloads, console inspection, and network diagnostics.
 ---
 
 # Native Browser Automation
 
-Use Koder's `browser_*` tools. They are implemented in Koder with Go and Chrome
+Use Koder's `browser` tool. It is implemented in Koder with Go and Chrome
 DevTools Protocol; do not launch Playwright, Node.js, Chrome, a helper service,
 or an MCP browser server.
 
-## Ownership
+## Browsers and tabs
 
-- The browser profile, cookies, site storage, and logins are shared.
-- Tabs and their console records, requests, and downloads are owned by one chat.
-- `browser_tabs` with `action=list` shows this chat's tabs and unowned tabs opened manually by
-  the user. It never shows tabs owned by another chat.
-- Use `browser_tabs` with `action=claim` to atomically claim a manual tab.
-- Close tabs created by this chat when they are no longer needed.
+- `action=open` names the browser and opens a tab there. The tool's description
+  lists the browsers the user has enabled:
+  - `chrome`: Koder's own sandboxed Chrome, without the user's logins.
+  - `user_chrome`: the user's running Chrome, with their logins and cookies.
+  - `obscura`: a fast, lightweight headless browser for public pages.
+- Every other action works on the selected tab, in the browser that tab lives
+  in. Opening or switching tabs changes where later actions run.
+- `action=tabs` lists this chat's tabs, which browser each is in, and tabs the
+  user opened manually. It never shows tabs owned by another chat.
+- `action=switch_tab`, `action=close_tab` and `action=claim_tab` take the exact
+  `tab_id` from `tabs` or `open`; titles and URLs are not IDs.
+- Close tabs this chat opened when they are no longer needed.
 
 ## Workflow
 
-For a concrete multi-step outcome, prefer one `browser_task` call with a goal and
-starting URL. Examples include finding and downloading a product manual. Koder
-selects its lightweight or full browser backend internally. Use the lower-level
-workflow below when the task needs user-visible interaction, the task tool hands
-off an incompatible page, or individual browser state must be diagnosed.
+For a concrete multi-step outcome, prefer one `action=task` call with a `goal`
+and an `outcome`. It starts from the selected tab's page, or from `start_url`.
+`outcome=information` reads pages outward and returns the facts for the goal;
+`outcome=download` finds and verifies a file such as a product manual.
 
-1. Use `browser_tabs` with `action=list`, then create, claim, or select a tab through the same tool.
-2. Navigate with `browser_navigation` and `action=goto`.
-3. Use `browser_page` with `action=snapshot` or `action=find` when an informational view of the
-   current page structure would help. They are not required for interaction.
-4. Interact with current elements by accessible name, associated label, or
-   visible text, for example `target="Submit order"` with `role="button"`.
-5. Refine ambiguous targets with `role`, `within`, or one-based `occurrence`.
+Otherwise:
+
+1. `action=open` with a `browser` and `url`, or `action=goto` in the selected tab.
+2. `action=snapshot` or `action=find` when a view of the page would help. They
+   are not required before an interaction.
+3. Interact by accessible name, associated label, or visible text, for example
+   `action=click target="Submit order" role=button`.
+4. Refine ambiguous targets with `role`, `within`, or one-based `occurrence`.
    Matching is partial by default and fails when ambiguous. Set `exact=true`
    only when strict matching is useful. Use `target="css=..."` or
-   `target="xpath=..."` only as an advanced fallback.
-   For responsive images, ambiguity details include rendered dimensions; prefer
-   the visible full-size image instead of relying on generated CSS class names.
-6. Use `browser_interact` with focused actions such as `click`, `fill`, `select`,
-   and `upload`. Every call resolves its target against the current DOM;
-   it never depends on a prior snapshot or retained element handle.
-7. Use `browser_capture` with `action=screenshot` when visual state matters. Its image bytes are sent
-   directly to model vision and the Koder UI without a workspace file.
+   `target="xpath=..."` only as an advanced fallback. For responsive images,
+   ambiguity details include rendered dimensions; prefer the visible full-size
+   image instead of generated CSS class names.
+5. Every interaction resolves its target against the current DOM; it never
+   depends on a prior snapshot or element handle.
+6. `action=screenshot` when visual state matters. Its image goes directly to
+   model vision and the Koder UI without a workspace file.
 
-Use `browser_evaluate` for targeted DOM inspection or behavior that focused
-tools cannot express. Keep expressions bounded and return concise JSON. Wrap
-multi-statement expressions in an invoked function such as
-`(()=>{ /* inspect */ return result })()`; top-level `return` is invalid.
-Do not extract cookies, passwords, authorization tokens, or browser profile
-data.
+Use `action=evaluate` for targeted DOM inspection that the other actions cannot
+express. Keep expressions bounded and return concise JSON. Wrap multi-statement
+expressions in an invoked function such as `(()=>{ /* inspect */ return result })()`;
+top-level `return` is invalid. Do not extract cookies, passwords, authorization
+tokens, or browser profile data. Do not use it to fetch files with
+`XMLHttpRequest` or `fetch`: cross-origin and signed downloads fail that way.
+Use `action=downloads`/`action=download`, `action=response_body`, or
+`action=task` with `outcome=download` instead.
 
-## Images And Files
+## Images and files
 
-- Use `browser_capture` with `action=image` to capture an image, canvas, or visual element directly.
-  Set `save_to_file` when the image must be persisted in the workspace; do not
-  export browser cookies and redownload it with a shell command.
-- Use `browser_network` with `action=list` and `action=get_response_body` when original loaded bytes
-  matter. Request IDs are opaque and sensitive headers are redacted.
-- Use `browser_downloads` with `action=list` and `action=get` for completed downloads.
-- `browser_interact` with `action=upload` accepts only paths authorized for workspace reading.
+- `action=image` captures an image, canvas, or inline SVG directly. Set
+  `save_to_file` to persist it in the workspace; do not export cookies and
+  redownload it with a shell command.
+- `action=requests` and `action=response_body` give the original loaded bytes.
+  Request IDs are opaque and sensitive headers are redacted.
+- `action=downloads` and `action=download` read completed downloads.
+- `action=upload` accepts only paths authorized for workspace reading.
 - Without `save_to_file`, browser-generated files become session attachments;
   do not convert them to base64 or create temporary workspace files.
 
 ## Diagnostics
 
-Use `browser_console` for page errors and `browser_network` with `action=list` for failed or slow
-requests. Inspect a specific request with `action=get_request`; fetch a bounded
-body only when necessary. Do not repeatedly retry the same failed action.
+Use `action=console` for page errors and `action=requests` for failed or slow
+requests. Inspect one with `action=request`; fetch a bounded body only when
+necessary. Do not retry the same failed action with small variations; after two
+failures, change approach or ask the user.
 
 ## Safety
 

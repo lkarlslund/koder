@@ -67,20 +67,15 @@ var specs = []tool{
 const saveToFileProperty = `"save_to_file":{"type":"string","description":"Optional destination file. Omit to return the extracted data to the model; set to persist it to disk instead."}`
 const tabIDProperty = `"tab_id":{"type":"string","description":"Exact opaque page ID returned by browser_tabs list or create; never use a title or URL."}`
 
+// The single browser tool serves every browser action. The operations below
+// and the grouped resources that preceded it stay registered as legacy tools,
+// so stored calls still run and replay, but new requests offer only browser.
 func init() {
 	for _, spec := range specs {
-		tools.Register(spec, tools.ToolSpec{Title: spec.title, Description: spec.description, Usage: spec.description, Parameters: spec.parameters, ExposeToLLM: true, Legacy: legacyBrowserOperation(spec.id)})
+		tools.Register(spec, tools.ToolSpec{Title: spec.title, Description: spec.description, Usage: spec.description, Parameters: spec.parameters, ExposeToLLM: true, Legacy: true})
 	}
 	registerResourceTools()
-}
-
-func legacyBrowserOperation(kind tools.ID) bool {
-	switch kind {
-	case tools.BrowserStatus, tools.BrowserTask, tools.BrowserConsole, tools.BrowserEvaluate:
-		return false
-	default:
-		return true
-	}
+	registerBrowserTool()
 }
 
 func registerResourceTools() {
@@ -109,7 +104,7 @@ func registerResourceTools() {
 	}, tools.ToolSpec{
 		Title: "Browser downloads", Description: "List or retrieve downloads owned by this chat.",
 		Usage:      "Use action=list to inspect downloads and action=get with download_id to retrieve a completed download. Omit save_to_file to return an attachment; set it to persist the bytes in the workspace.",
-		Parameters: `{"type":"object","properties":{"action":{"type":"string","enum":["list","get"]},"download_id":{"type":"string"},"save_to_file":{"type":"string"}},"required":["action"],"additionalProperties":false}`, ExposeToLLM: true,
+		Parameters: `{"type":"object","properties":{"action":{"type":"string","enum":["list","get"]},"download_id":{"type":"string"},"save_to_file":{"type":"string"}},"required":["action"],"additionalProperties":false}`, ExposeToLLM: true, Legacy: true,
 	})
 }
 
@@ -117,7 +112,7 @@ func registerActionTool(kind tools.ID, title, description, parameters string, ro
 	tools.Register(tools.ActionTool{Kind: kind, Routes: routes}, tools.ToolSpec{
 		Title: title, Description: description,
 		Usage:      description + " Choose the specific action and provide only fields used by that action. Semantic targets are resolved against the current DOM; do not invent stored element references.",
-		Parameters: parameters, ExposeToLLM: true,
+		Parameters: parameters, ExposeToLLM: true, Legacy: true,
 	})
 }
 
@@ -220,6 +215,14 @@ func (t tool) Call(ctx context.Context, opts tools.Options) (tools.Result, error
 	chat := browserapi.Chat{SessionID: opts.Runtime.SessionID, ChatID: opts.Runtime.ChatID, ProviderID: opts.Runtime.ChatProviderID, ModelID: opts.Runtime.ChatModelID}
 	args := opts.Request.Args
 	var err error
+	if t.id == tools.BrowserTask && args["start_url"] == "" {
+		start, tabErr := selectedTabURL(ctx, service, chat)
+		if tabErr != nil {
+			return tools.Result{}, tabErr
+		}
+		args = maps.Clone(args)
+		args["start_url"] = start
+	}
 	if t.id == tools.BrowserNavigate || t.id == tools.BrowserTabNew || t.id == tools.BrowserTask {
 		if args["url"] != "" {
 			args = maps.Clone(args)
@@ -269,7 +272,15 @@ func (t tool) Call(ctx context.Context, opts tools.Options) (tools.Result, error
 	case tools.BrowserTabList:
 		value, err = service.Tabs(ctx, chat)
 	case tools.BrowserTabNew:
-		value, err = service.NewTab(ctx, chat, args["url"])
+		if engine := args["browser"]; engine != "" {
+			engines, ok := service.(browserapi.EngineService)
+			if !ok {
+				return tools.Result{}, errors.New("this browser service cannot choose a browser")
+			}
+			value, err = engines.NewTabIn(ctx, chat, engine, args["url"])
+		} else {
+			value, err = service.NewTab(ctx, chat, args["url"])
+		}
 	case tools.BrowserTabClaim:
 		value, err = service.ClaimTab(ctx, chat, args["tab_id"])
 	case tools.BrowserTabSelect:
@@ -633,7 +644,7 @@ func locatorFromArgs(args map[string]string, prefix string, required bool) (brow
 func requiredArgs(kind tools.ID) []string {
 	switch kind {
 	case tools.BrowserTask:
-		return []string{"goal", "start_url"}
+		return []string{"goal"}
 	case tools.BrowserTabClaim, tools.BrowserTabSelect, tools.BrowserTabClose:
 		return []string{"tab_id"}
 	case tools.BrowserNavigate:
@@ -712,4 +723,19 @@ func permittedBrowserURL(runtime tools.Runtime, raw string) (string, error) {
 		return "", errors.New("browser file URL must reference a regular file")
 	}
 	return (&url.URL{Scheme: "file", Path: abs, Fragment: parsed.Fragment}).String(), nil
+}
+
+// selectedTabURL is the page of the chat's selected tab, where a task without
+// a start URL begins.
+func selectedTabURL(ctx context.Context, service browserapi.Service, chat browserapi.Chat) (string, error) {
+	tabs, err := service.Tabs(ctx, chat)
+	if err != nil {
+		return "", err
+	}
+	for _, tab := range tabs {
+		if tab.Selected && tab.Owned && strings.HasPrefix(tab.URL, "http") {
+			return tab.URL, nil
+		}
+	}
+	return "", errors.New("task needs start_url, or a selected tab showing an http or https page; open one first")
 }

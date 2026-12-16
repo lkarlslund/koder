@@ -214,3 +214,10 @@ type Service interface {
 type TaskService interface {
 	Task(context.Context, Chat, TaskRequest) (TaskResult, error)
 }
+
+// EngineService is a Service that drives several browser engines. A chat
+// opens a tab in a named engine; its later actions follow the selected tab.
+type EngineService interface {
+	NewTabIn(ctx context.Context, chat Chat, engine, url string) (Tab, error)
+	EnabledEngines() []string
+}

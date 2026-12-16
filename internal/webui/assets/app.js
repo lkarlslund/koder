@@ -580,7 +580,7 @@
       const kind = String((tool && tool.tool) || '');
       if (['view_image', 'view_pdf', 'show_media', 'show_image', 'offer_file', 'browser_screenshot', 'browser_image'].includes(kind)) return true;
       if (kind === 'present') return true;
-      if (kind === 'browser_capture') return ['screenshot', 'image'].includes(toolAction(tool));
+      if (kind === 'browser_capture' || kind === 'browser') return ['screenshot', 'image'].includes(toolAction(tool));
       return false;
     }
     // toolArgRows lists a tool's arguments for the inspector, long values in full.
@@ -1087,6 +1087,8 @@
     function browserTitle(kind, action, args) {
       const target = quoted(firstValue(args, ['target', 'query', 'text']));
       switch (kind) {
+        case 'browser':
+          return browserActionTitle(action, args, target);
         case 'browser_tabs':
           if (action === 'create') return firstValue(args, ['url']) ? 'Open tab ' + urlLabel(firstValue(args, ['url'])) : 'Open tab';
           if (action === 'list') return 'List browser tabs';
@@ -1134,6 +1136,47 @@
       }
       return [actionLabel(action), humanToolName(kind)].filter(Boolean).join(' ');
     }
+    // browserActionTitle names an action of the single browser tool.
+    function browserActionTitle(action, args, target) {
+      const engines = {chrome: 'Chrome', user_chrome: 'your Chrome', obscura: 'Obscura'};
+      switch (action) {
+        case 'open': {
+          const where = engines[firstValue(args, ['browser'])];
+          const page = firstValue(args, ['url']) ? 'Open ' + urlLabel(firstValue(args, ['url'])) : 'Open tab';
+          return where ? page + ' in ' + where : page;
+        }
+        case 'tabs': return 'List browser tabs';
+        case 'switch_tab': return 'Switch browser tab';
+        case 'claim_tab': return 'Take over browser tab';
+        case 'close_tab': return 'Close browser tab';
+        case 'goto': return 'Go to ' + urlLabel(firstValue(args, ['url']));
+        case 'back': return 'Go back';
+        case 'forward': return 'Go forward';
+        case 'reload': return 'Reload page';
+        case 'snapshot': return 'Read page';
+        case 'find': return target ? 'Find ' + target + ' on page' : 'Find on page';
+        case 'wait': return target ? 'Wait for ' + target : 'Wait for page';
+        case 'press': return 'Press ' + (firstValue(args, ['key']) || 'key');
+        case 'type': return target ? 'Type into ' + target : 'Type into field';
+        case 'fill': return target ? 'Fill ' + target : 'Fill field';
+        case 'select_option': return firstValue(args, ['value']) ? 'Choose ' + quoted(firstValue(args, ['value'])) + (target ? ' in ' + target : '') : 'Choose option';
+        case 'scroll': return 'Scroll page';
+        case 'upload': return 'Upload file';
+        case 'screenshot': return 'Take screenshot';
+        case 'pdf': return 'Save page as PDF';
+        case 'image': return 'Save image';
+        case 'evaluate': return 'Run script in page';
+        case 'console': return 'Read browser console';
+        case 'requests': return 'List network requests';
+        case 'request': return 'Inspect network request';
+        case 'response_body': return firstValue(args, ['save_to_file']) ? 'Save response body to ' + fileName(firstValue(args, ['save_to_file'])) : 'Read response body';
+        case 'downloads': return 'List downloads';
+        case 'download': return 'Save download';
+        case 'status': return 'Check browser';
+        case 'task': return firstValue(args, ['goal']) ? 'Browser task: ' + String(firstValue(args, ['goal'])).replace(/\s+/g, ' ').trim() : 'Browser task';
+      }
+      return action ? actionLabel(action) + (target ? ' ' + target : '') : 'Browser';
+    }
     // toolTitleText names a tool call in plain words: what it did, and to
     // what. names resolves IDs to labels: execLabel(process id), chatName(chat
     // id) and cronLabel(job id).
@@ -1146,7 +1189,7 @@
       const command = firstValue(data, ['command', 'Command']) || firstValue(args, ['command', 'cmd']);
       const description = firstValue(data, ['description', 'Description']) || firstValue(args, ['description']) || firstValue(data, ['comment', 'Comment']) || firstValue(args, ['comment']);
       const chatName = id => (names.chatName && names.chatName(id)) || 'chat';
-      if (kind.startsWith('browser_')) return browserTitle(kind, action, args);
+      if (kind === 'browser' || kind.startsWith('browser_')) return browserTitle(kind, action, args);
       switch (kind) {
         case 'file_read': return readTitle(path, args, data);
         case 'file_write': return path ? 'Write ' + fileName(path) : 'Write file';
@@ -1441,8 +1484,8 @@ function timeoutLabel(value) {
 	  if (kind === 'present' && toolAction(tool) === 'media') return renderShowMediaBlock(data, toolResultText(tool));
 	  if (kind === 'present' && toolAction(tool) === 'file') return renderOfferFileBlock(data, toolResultText(tool));
 	  if (kind === 'browser_screenshot' || kind === 'browser_image') return renderImagePreviewBlock('Browser image', data, toolResultText(tool), false);
-	  if (kind === 'browser_capture' && (toolAction(tool) === 'screenshot' || toolAction(tool) === 'image')) return renderImagePreviewBlock('Browser image', data, toolResultText(tool), false);
-	  if (kind.startsWith('browser_')) return renderCompactBlock(firstValue(data, ['summary', 'Summary']) || kind.replaceAll('_', ' '), firstValue(data, ['text', 'Text']) || toolResultText(tool), 'tool-result-body-mono');
+	  if ((kind === 'browser_capture' || kind === 'browser') && (toolAction(tool) === 'screenshot' || toolAction(tool) === 'image')) return renderImagePreviewBlock('Browser image', data, toolResultText(tool), false);
+	  if (kind === 'browser' || kind.startsWith('browser_')) return renderCompactBlock(firstValue(data, ['summary', 'Summary']) || kind.replaceAll('_', ' '), firstValue(data, ['text', 'Text']) || toolResultText(tool), 'tool-result-body-mono');
       return renderCompactBlock(kind || 'Tool result', toolResultText(tool));
     }
     function renderToolError(tool) {
@@ -4653,7 +4696,7 @@ function timeoutLabel(value) {
 		  if (kind === 'view_pdf') return 'bi-file-earmark-pdf';
 		  if (kind === 'offer_file') return 'bi-file-earmark-arrow-down';
 		  if (kind === 'present') return 'bi-display';
-		  if (String(kind || '').startsWith('browser_')) return 'bi-window';
+		  if (String(kind || '') === 'browser' || String(kind || '').startsWith('browser_')) return 'bi-window';
 		  if (kind === 'chats') return 'bi-chat-left-text';
 		  if (kind === 'milestones' || kind === 'tasks') return 'bi-list-check';
           if (kind === 'chat_send' || kind === 'chat_status') return 'bi-chat-left-text';

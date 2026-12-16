@@ -88,6 +88,7 @@ const (
 	Memory              ID = domain.ToolKindMemory
 	Cron                ID = domain.ToolKindCron
 	MCP                 ID = domain.ToolKindMCP
+	Browser             ID = domain.ToolKindBrowser
 	BrowserStatus       ID = domain.ToolKindBrowserStatus
 	BrowserTask         ID = domain.ToolKindBrowserTask
 	BrowserTabs         ID = domain.ToolKindBrowserTabs

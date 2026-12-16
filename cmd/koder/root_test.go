@@ -147,10 +147,10 @@ func TestSyncManagedUserAssetsInstallsBundledSkill(t *testing.T) {
 	for name, markers := range map[string][]string{
 		"browser": {
 			"name: browser",
-			"Use Koder's `browser_*` tools",
+			"Use Koder's `browser` tool",
 			"resolves its target against the current DOM",
-			"browser_network",
-			"action=get_response_body",
+			"action=open",
+			"action=response_body",
 			"without a workspace file",
 		},
 		"skill-creator": {"name: skill-creator"},
