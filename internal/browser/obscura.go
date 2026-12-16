@@ -155,12 +155,21 @@ func (m *Manager) startObscura(ctx context.Context, cfg config.Browser) error {
 		return err
 	}
 	cfg.Attach = server.Address()
+	// The manager owns the server before it connects, so a connection that
+	// drops at once still stops it.
+	m.mu.Lock()
+	m.obscura = server
+	m.mu.Unlock()
 	if err := m.startAttached(ctx, cfg); err != nil {
+		m.mu.Lock()
+		if m.obscura == server {
+			m.obscura = nil
+		}
+		m.mu.Unlock()
 		server.Stop()
 		return err
 	}
 	m.mu.Lock()
-	m.obscura = server
 	m.executable = obscuraDisplayName
 	m.mu.Unlock()
 	return nil

@@ -132,3 +132,56 @@ func TestRouterDrivesObscura(t *testing.T) {
 		t.Fatal("stopping the router should end the obscura server")
 	}
 }
+
+// A timed-out operation resets the browser. For Obscura that must stop the
+// server Koder started, and tell the web UI the tabs are gone so it does
+// not keep offering previews of them.
+func TestResettingObscuraStopsItsServer(t *testing.T) {
+	if _, err := exec.LookPath(obscuraExecutable); err != nil {
+		t.Skip("obscura is not installed")
+	}
+	b := config.Default().Browser
+	b.Chrome.Enabled, b.Obscura.Enabled = false, true
+	r := NewRouter(b, t.TempDir())
+	defer func() { _ = r.Stop(context.Background()) }()
+	changed := make(chan struct{}, 8)
+	r.OnTabsChange(func() { changed <- struct{}{} })
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	chat := browserapi.Chat{SessionID: "s", ChatID: "c"}
+	tab, err := r.NewTabIn(ctx, chat, browserapi.EngineObscura, "about:blank")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := r.Engine(browserapi.EngineObscura)
+	server := m.obscuraServerForTest()
+	if server == nil {
+		t.Fatal("no obscura server after opening a tab")
+	}
+	for len(changed) > 0 {
+		<-changed
+	}
+
+	m.invalidateUnhealthyBrowser(nil, m.browserContext(), context.DeadlineExceeded)
+
+	select {
+	case <-server.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the reset left the obscura server running")
+	}
+	select {
+	case <-changed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the reset did not report the lost tabs")
+	}
+	if _, err := r.ScreenshotTab(ctx, chat, tab.ID, "jpeg", 72); err == nil {
+		t.Fatal("a reset tab still answered a preview")
+	}
+	// The next action starts one fresh server.
+	if _, err := r.NewTabIn(ctx, chat, browserapi.EngineObscura, "about:blank"); err != nil {
+		t.Fatalf("reopen after reset: %v", err)
+	}
+	if next := m.obscuraServerForTest(); next == nil || next == server {
+		t.Fatal("no fresh obscura server after reset")
+	}
+}

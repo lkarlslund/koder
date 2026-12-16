@@ -1981,6 +1981,7 @@ func (m *Manager) watchBrowser(browserCtx context.Context) {
 	}
 	obscura.Stop()
 	_ = os.RemoveAll(filepath.Join(m.stateDir, "run"))
+	m.tabsChanged()
 }
 
 func (m *Manager) browserContext() context.Context {
@@ -2037,6 +2038,10 @@ func (m *Manager) invalidateUnhealthyBrowser(parent, browserCtx context.Context,
 	m.downloads = map[string]*downloadState{}
 	m.state = stateError
 	m.lastErr = "browser connection became unresponsive and was reset: " + operationErr.Error()
+	// A reset Obscura server would otherwise run on with no one connected;
+	// the next action starts a fresh one.
+	obscura := m.obscura
+	m.obscura = nil
 	m.mu.Unlock()
 	for _, tab := range tabs {
 		tab.cancel()
@@ -2047,7 +2052,9 @@ func (m *Manager) invalidateUnhealthyBrowser(parent, browserCtx context.Context,
 	if allocStop != nil {
 		allocStop()
 	}
+	obscura.Stop()
 	_ = os.RemoveAll(filepath.Join(m.stateDir, "run"))
+	m.tabsChanged()
 }
 
 func (m *Manager) setError(err error) {
