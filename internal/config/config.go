@@ -93,7 +93,7 @@ type Skills struct {
 type BrowserChrome struct {
 	Enabled    bool   `toml:"enabled"`
 	Executable string `toml:"executable,omitempty"`
-	Headed     bool   `toml:"headed,omitempty"`
+	Headed     bool   `toml:"headed"`
 }
 
 // BrowserUserChrome configures attaching to a Chrome the user already runs,

@@ -770,3 +770,26 @@ func TestLoadMigratesAPreEngineBrowserSection(t *testing.T) {
 		t.Fatalf("flat task fields should mirror the task table: %#v", again.Browser)
 	}
 }
+
+// TestLoadKeepsAHiddenChromeWindow checks that turning the visible window off
+// survives a save and load. Loading decodes over the defaults, where Koder's
+// Chrome is visible, so a false value must be written out.
+func TestLoadKeepsAHiddenChromeWindow(t *testing.T) {
+	dataDir := t.TempDir()
+	t.Setenv("KODER_DATA_DIR", dataDir)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Browser.Chrome = BrowserChrome{Enabled: true, Headed: false}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Browser.Chrome.Headed {
+		t.Fatal("a hidden Chrome window came back visible after a save and load")
+	}
+}
