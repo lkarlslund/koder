@@ -573,6 +573,8 @@
     .settings-field-control-md { max-width: 24rem; }
     .settings-field-control .input-group, .settings-field-control > .form-control, .settings-field-control > .form-select { width: 100%; }
     .settings-section-header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .8rem; padding-bottom: .65rem; border-bottom: 1px solid var(--bs-border-color); }
+    .settings-section-header > div:first-child { min-width: 0; }
+    .settings-section-header > .toggle-switch { flex: 0 0 auto; }
     .settings-actions { display: flex; flex-wrap: wrap; gap: .5rem; padding-top: .85rem; }
     .settings-prompt-item { padding-bottom: 1rem; margin-bottom: 1rem; border-bottom: 1px solid var(--bs-border-color); }
     .settings-prompt-item:last-child { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }

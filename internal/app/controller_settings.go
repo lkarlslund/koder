@@ -1467,7 +1467,12 @@ func applyClaudePreferences(cfg *config.Config, prefs ClaudePreferences) error {
 }
 
 func nativeBrowserPreferencesFromConfig(cfg config.Browser) NativeBrowserPreferences {
-	return NativeBrowserPreferences{Enabled: cfg.Enabled, Executable: cfg.Executable, Attach: cfg.Attach, Headed: cfg.Headed, OperationTimeout: int(cfg.OperationTimeout / time.Second), MaxTabsPerChat: cfg.MaxTabsPerChat, MaxTabsGlobal: cfg.MaxTabsGlobal, TaskEngine: cfg.TaskEngine, TaskDecisionProviderID: cfg.TaskDecisionProviderID, TaskDecisionModelID: cfg.TaskDecisionModelID, TaskMaxSteps: cfg.TaskMaxSteps}
+	return NativeBrowserPreferences{
+		Engines:    true,
+		Chrome:     NativeBrowserChrome{Enabled: cfg.Chrome.Enabled, Executable: cfg.Chrome.Executable, Headed: cfg.Chrome.Headed},
+		UserChrome: NativeBrowserUserChrome{Enabled: cfg.UserChrome.Enabled, Attach: cmp.Or(cfg.UserChrome.Attach, "auto")},
+		Obscura:    NativeBrowserObscura{Enabled: cfg.Obscura.Enabled, Executable: cfg.Obscura.Executable, Stealth: cfg.Obscura.Stealth},
+		Enabled:    cfg.Enabled, Executable: cfg.Executable, Attach: cfg.Attach, Headed: cfg.Headed, OperationTimeout: int(cfg.OperationTimeout / time.Second), MaxTabsPerChat: cfg.MaxTabsPerChat, MaxTabsGlobal: cfg.MaxTabsGlobal, TaskEngine: cfg.TaskEngine, TaskDecisionProviderID: cfg.Task.ModelProviderID, TaskDecisionModelID: cfg.Task.ModelID, TaskMaxSteps: cfg.Task.MaxSteps}
 }
 
 func nativeBrowserRuntimeState(engine *agent.Engine) browserapi.Status {
@@ -1484,7 +1489,15 @@ func applyNativeBrowserPreferences(cfg *config.Config, prefs NativeBrowserPrefer
 	if prefs.OperationTimeout < 1 || prefs.OperationTimeout > 120 {
 		return fmt.Errorf("browser operation timeout must be between 1 and 120 seconds")
 	}
-	if attach := strings.TrimSpace(prefs.Attach); attach != "" && attach != "auto" && !slices.ContainsFunc([]string{"http://", "https://", "ws://", "wss://"}, func(scheme string) bool { return strings.HasPrefix(attach, scheme) }) {
+	if prefs.Engines {
+		prefs.UserChrome.Attach = strings.TrimSpace(prefs.UserChrome.Attach)
+		if prefs.UserChrome.Attach == "" {
+			prefs.UserChrome.Attach = "auto"
+		}
+		if !validAttach(prefs.UserChrome.Attach) {
+			return fmt.Errorf("your Chrome's address must be auto, or an http:// or ws:// DevTools address")
+		}
+	} else if !validAttach(strings.TrimSpace(prefs.Attach)) {
 		return fmt.Errorf("browser attach must be auto, or an http:// or ws:// DevTools address")
 	}
 	if prefs.MaxTabsPerChat < 1 || prefs.MaxTabsGlobal < prefs.MaxTabsPerChat {
@@ -1513,14 +1526,33 @@ func applyNativeBrowserPreferences(cfg *config.Config, prefs NativeBrowserPrefer
 	prev := cfg.Browser
 	attach, executable := strings.TrimSpace(prefs.Attach), strings.TrimSpace(prefs.Executable)
 	cfg.Browser = config.Browser{Enabled: prefs.Enabled, Executable: executable, Attach: attach, Headed: prefs.Headed, OperationTimeout: time.Duration(prefs.OperationTimeout) * time.Second, MaxTabsPerChat: prefs.MaxTabsPerChat, MaxTabsGlobal: prefs.MaxTabsGlobal, TaskEngine: taskEngine, TaskDecisionProviderID: decisionProviderID, TaskDecisionModelID: decisionModelID, TaskMaxSteps: prefs.TaskMaxSteps, LegacyTaskDecisionURL: prev.LegacyTaskDecisionURL}
-	// These preferences describe one Chrome and the task engine; keep the
-	// per-engine sections in step with them, as loading an old config does.
+	cfg.Browser.Task = config.BrowserTask{ModelProviderID: decisionProviderID, ModelID: decisionModelID, MaxSteps: prefs.TaskMaxSteps}
+	if prefs.Engines {
+		cfg.Browser.Chrome = config.BrowserChrome{Enabled: prefs.Chrome.Enabled, Executable: strings.TrimSpace(prefs.Chrome.Executable), Headed: prefs.Chrome.Headed}
+		cfg.Browser.UserChrome = config.BrowserUserChrome{Enabled: prefs.UserChrome.Enabled, Attach: prefs.UserChrome.Attach}
+		cfg.Browser.Obscura = config.BrowserObscura{Enabled: prefs.Obscura.Enabled, Executable: strings.TrimSpace(prefs.Obscura.Executable), Stealth: prefs.Obscura.Stealth}
+		// The flat fields only seed a config without engine tables; keep
+		// them describing the engines so tool defaults see the browser on.
+		cfg.Browser.Enabled = prefs.Chrome.Enabled || prefs.UserChrome.Enabled || prefs.Obscura.Enabled
+		cfg.Browser.Executable, cfg.Browser.Headed = cfg.Browser.Chrome.Executable, cfg.Browser.Chrome.Headed
+		cfg.Browser.Attach = ""
+		if prefs.UserChrome.Enabled && !prefs.Chrome.Enabled {
+			cfg.Browser.Attach = prefs.UserChrome.Attach
+		}
+		return nil
+	}
+	// A client that predates engines describes one Chrome and the task
+	// engine; keep the engine sections in step, as loading an old config does.
 	cfg.Browser.Chrome = config.BrowserChrome{Enabled: prefs.Enabled && attach == "", Executable: executable, Headed: prefs.Headed}
 	cfg.Browser.UserChrome = config.BrowserUserChrome{Enabled: prefs.Enabled && attach != "", Attach: attach}
 	cfg.Browser.Obscura = prev.Obscura
 	cfg.Browser.Obscura.Enabled = prefs.Enabled && taskEngine == "obscura"
-	cfg.Browser.Task = config.BrowserTask{ModelProviderID: decisionProviderID, ModelID: decisionModelID, MaxSteps: prefs.TaskMaxSteps}
 	return nil
+}
+
+// validAttach reports whether attach names a running Chrome Koder can use.
+func validAttach(attach string) bool {
+	return attach == "" || attach == "auto" || slices.ContainsFunc([]string{"http://", "https://", "ws://", "wss://"}, func(scheme string) bool { return strings.HasPrefix(attach, scheme) })
 }
 
 func repairPreferencesDefaultModel(state *PreferencesState, liveModels []ModelOption) {

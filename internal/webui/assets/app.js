@@ -3469,7 +3469,7 @@ function timeoutLabel(value) {
           return {
             key: 'tab:' + tab.id, kind: 'tab', ref: tab,
             // A tab in the user's own Chrome says so: the agent is using their logins.
-            icon: 'bi-globe2', title: tab?.title || tab?.url || 'New tab', subtitle: this.browserStatus?.attached ? 'In your Chrome' + (host ? ' · ' + host : '') : host,
+            icon: 'bi-globe2', title: tab?.title || tab?.url || 'New tab', subtitle: tab?.browser === 'user_chrome' ? 'In your Chrome' + (host ? ' · ' + host : '') : tab?.browser === 'obscura' ? 'In Obscura' + (host ? ' · ' + host : '') : host,
             time: activityDuration(isNaN(opened) ? NaN : now - opened), timeTitle: 'Open for',
             status: tab?.selected ? {icon: 'bi-eye-fill', cls: 'text-primary', label: 'Current tab'} : {icon: 'bi-dot', cls: 'text-secondary', label: 'Background tab'},
           };
@@ -6788,7 +6788,7 @@ function timeoutLabel(value) {
 		  delete this.settings.health;
           if (!this.settings.ui) this.settings.ui = {};
 		  if (!this.settings.ui.tts) this.settings.ui.tts = {enabled: false, provider_id: '', model_id: '', voice: 'alloy', response_format: 'wav', speed: 1, pcm_sample_rate: 24000};
-		  if (!this.settings.browser) this.settings.browser = {enabled: true, executable: '', attach: '', headed: true, operation_timeout_seconds: 30, max_tabs_per_chat: 8, max_tabs_global: 32, task_engine: 'obscura', task_decision_provider_id: '', task_decision_model_id: '', task_max_steps: 8};
+		  if (!this.settings.browser) this.settings.browser = {engines: true, chrome: {enabled: true, executable: '', headed: true}, user_chrome: {enabled: false, attach: 'auto'}, obscura: {enabled: true, executable: '', stealth: false}, enabled: true, executable: '', attach: '', headed: true, operation_timeout_seconds: 30, max_tabs_per_chat: 8, max_tabs_global: 32, task_engine: 'obscura', task_decision_provider_id: '', task_decision_model_id: '', task_max_steps: 8};
 		  if (!this.settings.codex) this.settings.codex = {configured: true, enabled: true, executable: 'codex', home: ''};
 		  if (!this.settings.claude) this.settings.claude = {configured: true, enabled: true, executable: 'claude', config_dir: ''};
 		  if (!this.settings.access) this.settings.access = {settings: this.cloneAccessSettings({}), presets: [], global_mounts: []};
@@ -7022,7 +7022,7 @@ function timeoutLabel(value) {
 			models: 'Detected models, custom variants, and defaults',
 			integrations: 'External model providers and MCP servers',
 			backends: 'Engines that execute chat turns',
-			tools: 'Built-in tools and the managed browser',
+			tools: 'Built-in tools and browsers',
 			search: 'Providers for the web_search tool, tried in this order',
 			skills: 'Portable project, shared, and built-in workflows',
 			memory: 'Notes the model keeps across chats',
@@ -7136,6 +7136,35 @@ function timeoutLabel(value) {
 		  const state = String(status?.state || 'unknown');
 		  return state === 'running' ? 'text-bg-success' : state === 'error' ? 'text-bg-danger' : state === 'starting' ? 'text-bg-warning' : 'text-bg-secondary';
 		},
+		// browserEngineLabels names the browser engines in settings.
+		browserEngineLabels() { return {chrome: "Koder's Chrome", user_chrome: 'Your Chrome', obscura: 'Obscura'}; },
+		browserAnyEngine() {
+		  const b = this.settings?.browser || {};
+		  return !!(b.chrome?.enabled || b.user_chrome?.enabled || b.obscura?.enabled);
+		},
+		// browserEnginesSummary lists the browsers that are on, then any error.
+		browserEnginesSummary() {
+		  const b = this.settings?.browser || {};
+		  const labels = this.browserEngineLabels();
+		  const on = ['chrome', 'user_chrome', 'obscura'].filter(engine => b[engine]?.enabled).map(engine => labels[engine]);
+		  const error = this.browserStatus?.error;
+		  if (!on.length) return 'No browser is on.';
+		  return on.join(' · ') + (error ? ' — ' + error : '');
+		},
+		// setBrowserEnabled turns every browser off, remembering which were
+		// on, or turns those back on (Koder's Chrome and Obscura by default).
+		setBrowserEnabled(on) {
+		  const b = this.settings?.browser;
+		  if (!b) return;
+		  const engines = ['chrome', 'user_chrome', 'obscura'];
+		  if (!on) {
+			this.browserEnginesBeforeOff = Object.fromEntries(engines.map(engine => [engine, !!b[engine]?.enabled]));
+			engines.forEach(engine => { if (b[engine]) b[engine].enabled = false; });
+			return;
+		  }
+		  const restore = this.browserEnginesBeforeOff && Object.values(this.browserEnginesBeforeOff).some(Boolean) ? this.browserEnginesBeforeOff : {chrome: true, user_chrome: false, obscura: true};
+		  engines.forEach(engine => { if (b[engine]) b[engine].enabled = !!restore[engine]; });
+		},
 		browserStatusDescription(status) {
 		  status = status || this.browserStatus || {};
 		  const details = [status.executable, status.version, status.owned_tabs ? status.owned_tabs + ' tab(s) owned by this chat' : ''].filter(Boolean);
@@ -7239,7 +7268,7 @@ function timeoutLabel(value) {
 		  }).catch(err => { this.settingsStatus = err.message; this.settingsStatusKind = 'danger'; this.refreshBrowserStatus(); });
 		},
 		async resetBrowserProfile() {
-		  if (!await this.requestConfirmation({title: 'Reset browser profile?', message: 'Permanently remove browser logins, cookies, history, and site data?', confirmLabel: 'Reset', danger: true})) return;
+		  if (!await this.requestConfirmation({title: 'Reset browser profile?', message: 'Permanently remove the logins, cookies, history, and site data of Koder\'s Chrome?', confirmLabel: 'Reset', danger: true})) return;
 		  this.browserAction('reset_profile');
 		},
         ttsModelOptions() {

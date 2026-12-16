@@ -393,7 +393,34 @@ type SettingsIssue struct {
 	Message  string `json:"message"`
 }
 
+// NativeBrowserChrome configures Koder's own sandboxed Chrome.
+type NativeBrowserChrome struct {
+	Enabled    bool   `json:"enabled"`
+	Executable string `json:"executable"`
+	Headed     bool   `json:"headed"`
+}
+
+// NativeBrowserUserChrome configures attaching to the user's running Chrome.
+type NativeBrowserUserChrome struct {
+	Enabled bool   `json:"enabled"`
+	Attach  string `json:"attach"`
+}
+
+// NativeBrowserObscura configures the Obscura engine Koder starts.
+type NativeBrowserObscura struct {
+	Enabled    bool   `json:"enabled"`
+	Executable string `json:"executable"`
+	Stealth    bool   `json:"stealth"`
+}
+
 type NativeBrowserPreferences struct {
+	// Chrome, UserChrome and Obscura each turn one browser engine on or off.
+	// When Engines is set they replace the single-Chrome fields below.
+	Engines    bool                    `json:"engines"`
+	Chrome     NativeBrowserChrome     `json:"chrome"`
+	UserChrome NativeBrowserUserChrome `json:"user_chrome"`
+	Obscura    NativeBrowserObscura    `json:"obscura"`
+
 	Enabled    bool   `json:"enabled"`
 	Executable string `json:"executable"`
 	// Attach is "" for Koder's own Chrome, "auto" to find the user's running

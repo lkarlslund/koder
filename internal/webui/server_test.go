@@ -3116,7 +3116,7 @@ func TestIndexServesHTML(t *testing.T) {
 		t.Fatalf("expected access settings to use structured controls")
 	}
 	if !strings.Contains(fullPage, `settingsTab === 'tools'`) ||
-		!strings.Contains(document, `Managed browser`) ||
+		!strings.Contains(document, `The browsers chats can open tabs in`) ||
 		!strings.Contains(document, `MCP tool sources`) ||
 		!strings.Contains(fullPage, `toolDefaultGroups()`) ||
 		!strings.Contains(fullPage, `setToolGroupEnabled(group, $event.target.checked)`) ||
