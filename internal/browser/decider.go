@@ -17,9 +17,10 @@ type Decider interface {
 	PageRelevance(ctx context.Context, goal, pageURL, text string) (float64, error)
 }
 
-// DeciderResolver picks the decider for one task and returns its model's
-// name for the task trace.
-type DeciderResolver func(ctx context.Context) (Decider, string, error)
+// DeciderResolver picks the decider for one chat's task and returns its
+// model's name for the task trace. It defaults to the chat's own model, so
+// the task reasons with the same model the chat uses.
+type DeciderResolver func(ctx context.Context, chat browserapi.Chat) (Decider, string, error)
 
 // Extractor reads a page for an information task: it pulls out the facts
 // that answer the goal and picks the page's links most likely to lead to

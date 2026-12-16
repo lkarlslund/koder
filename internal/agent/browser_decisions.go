@@ -22,28 +22,37 @@ import (
 	"github.com/lkarlslund/koder/internal/settings"
 )
 
-// resolveBrowserDecider returns the decider browser tasks use: the model
-// pinned in the browser settings, which may be a decision model or a chat
-// model, or else the first decision model a detected provider lists.
-func (e *Engine) resolveBrowserDecider(ctx context.Context) (browser.Decider, string, error) {
+// resolveBrowserDecider returns the decider browser tasks use. By default it
+// is the chat's own model, so the task ranks links and judges pages with the
+// same model the chat uses. A model pinned in the browser settings overrides
+// that, and may be a decision model or a chat model.
+func (e *Engine) resolveBrowserDecider(ctx context.Context, chat browserapi.Chat) (browser.Decider, string, error) {
 	cfg := e.settings.Snapshot()
 	providerID, modelID := cfg.Browser.TaskDecisionProviderID, cfg.Browser.TaskDecisionModelID
-	if modelID == "" {
-		return e.firstDecisionModel(ctx, cfg)
+	selection := domain.Chat{ID: chat.ChatID, ProviderID: chat.ProviderID, ModelID: chat.ModelID}
+	name := "the chat model"
+	if modelID != "" {
+		selection = domain.Chat{ProviderID: providerID, ModelID: modelID}
+		name = providerID + "/" + modelID
 	}
-	model, err := e.settings.Model(domain.Chat{ProviderID: providerID, ModelID: modelID})
+	model, err := e.settings.Model(selection)
 	if err != nil {
-		return nil, "", fmt.Errorf("browser decision model %s/%s: %w", providerID, modelID, err)
+		if modelID != "" {
+			return nil, "", fmt.Errorf("browser decision model %s/%s: %w", providerID, modelID, err)
+		}
+		return nil, "", err
 	}
 	client, err := provider.New(model.SourceProviderID, model.Provider, e.debug, e.health)
 	if err != nil {
 		return nil, "", err
 	}
-	name := providerID + "/" + modelID
-	if servesDecisions(ctx, client, model.Provider, model.SourceModelID) {
-		return decisionModelDecider{client: client, model: model.SourceModelID}, name, nil
+	if modelID != "" {
+		if servesDecisions(ctx, client, model.Provider, model.SourceModelID) {
+			return decisionModelDecider{client: client, model: model.SourceModelID}, name, nil
+		}
+		name += " (chat model)"
 	}
-	return chatModelDecider{client: client, model: model.SourceModelID, extraBody: e.quickChatBody(client, model)}, name + " (chat model)", nil
+	return chatModelDecider{client: client, model: model.SourceModelID, extraBody: e.quickChatBody(client, model)}, name, nil
 }
 
 // quickChatBody is the extra request body for a quick answer from a chat
@@ -100,29 +109,6 @@ func servesDecisions(ctx context.Context, client *provider.Client, providerCfg c
 	}
 	index := slices.IndexFunc(models, func(model domain.Model) bool { return model.ID == modelID })
 	return index >= 0 && models[index].SupportsDecisions
-}
-
-func (e *Engine) firstDecisionModel(ctx context.Context, cfg config.Config) (browser.Decider, string, error) {
-	for _, providerID := range slices.Sorted(maps.Keys(cfg.Providers)) {
-		providerCfg := cfg.Providers[providerID]
-		if providerCfg.Disabled || providerCfg.Features == nil || !providerCfg.Features.Decisions {
-			continue
-		}
-		client, err := provider.New(providerID, providerCfg, e.debug, e.health)
-		if err != nil {
-			continue
-		}
-		models, err := client.ListModels(ctx)
-		if err != nil {
-			continue
-		}
-		for _, model := range models {
-			if model.SupportsDecisions {
-				return decisionModelDecider{client: client, model: model.ID}, providerID + "/" + model.ID, nil
-			}
-		}
-	}
-	return nil, "", errors.New("no provider serves a decision model")
 }
 
 const (

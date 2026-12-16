@@ -15,7 +15,7 @@ import (
 	"github.com/lkarlslund/koder/internal/config"
 )
 
-func TestResolveBrowserDeciderPicksDetectedDecisionModel(t *testing.T) {
+func TestResolveBrowserDeciderUsesPinnedDecisionModel(t *testing.T) {
 	var mu sync.Mutex
 	var questions []map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -42,9 +42,10 @@ func TestResolveBrowserDeciderPicksDetectedDecisionModel(t *testing.T) {
 	cfg := testConfig(t)
 	cfg.Providers["chat"] = config.Provider{BaseURL: server.URL + "/v1", Features: &config.ProviderFeatures{Chat: true}}
 	cfg.Providers["decisions"] = config.Provider{BaseURL: server.URL + "/v1", Features: &config.ProviderFeatures{Decisions: true}}
+	cfg.Browser.TaskDecisionProviderID, cfg.Browser.TaskDecisionModelID = "decisions", "laya"
 	engine := New(cfg, nil, nil, nil)
 
-	decider, name, err := engine.resolveBrowserDecider(context.Background())
+	decider, name, err := engine.resolveBrowserDecider(context.Background(), browserapi.Chat{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +98,7 @@ func TestResolveBrowserDeciderUsesPinnedChatModel(t *testing.T) {
 	cfg.Browser.TaskDecisionProviderID, cfg.Browser.TaskDecisionModelID = "local", "qwen"
 	engine := New(cfg, nil, nil, nil)
 
-	decider, name, err := engine.resolveBrowserDecider(context.Background())
+	decider, name, err := engine.resolveBrowserDecider(context.Background(), browserapi.Chat{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,10 +118,50 @@ func TestResolveBrowserDeciderUsesPinnedChatModel(t *testing.T) {
 	}
 }
 
-func TestResolveBrowserDeciderReportsMissingDecisionModel(t *testing.T) {
+func TestResolveBrowserDeciderReportsAnUnresolvableChatModel(t *testing.T) {
 	engine := New(testConfig(t), nil, nil, nil)
-	if _, _, err := engine.resolveBrowserDecider(context.Background()); err == nil {
-		t.Fatal("expected an error without a decision provider")
+	if _, _, err := engine.resolveBrowserDecider(context.Background(), browserapi.Chat{ProviderID: "ghost", ModelID: "nobody"}); err == nil {
+		t.Fatal("expected an error when the chat model cannot be resolved")
+	}
+}
+
+func TestResolveBrowserDeciderDefaultsToTheChatModel(t *testing.T) {
+	var prompts []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/chat/completions" {
+			http.NotFound(w, r)
+			return
+		}
+		var body struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		prompts = append(prompts, body.Messages[0].Content)
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": "```json\n{\"0\": 0.1, \"1\": 0.9}\n```"}}}})
+	}))
+	defer server.Close()
+
+	cfg := testConfig(t)
+	cfg.Providers["local"] = config.Provider{BaseURL: server.URL + "/v1", Features: &config.ProviderFeatures{Chat: true}}
+	cfg.SetModelConfig(config.ModelConfig{ProviderID: "local", ModelID: "qwen", ContextWindow: 32768})
+	engine := New(cfg, nil, nil, nil)
+
+	// No pinned decision model: the chat's own model decides.
+	decider, name, err := engine.resolveBrowserDecider(context.Background(), browserapi.Chat{ProviderID: "local", ModelID: "qwen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if name != "the chat model" {
+		t.Fatalf("name = %q", name)
+	}
+	scores, err := decider.ScoreLinks(context.Background(), "download the manual", "https://example.com", []string{"Contact — /contact", "User manual — /manual.pdf"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(scores) != 2 || scores[0] != 0.1 || scores[1] != 0.9 || len(prompts) != 1 {
+		t.Fatalf("scores = %v after %d prompts", scores, len(prompts))
 	}
 }
 
@@ -159,7 +200,8 @@ func TestDecisionPageRelevanceShortensTextUntilTheModelReadsIt(t *testing.T) {
 
 	cfg := testConfig(t)
 	cfg.Providers["decisions"] = config.Provider{BaseURL: server.URL + "/v1", Features: &config.ProviderFeatures{Decisions: true}}
-	decider, _, err := New(cfg, nil, nil, nil).resolveBrowserDecider(context.Background())
+	cfg.Browser.TaskDecisionProviderID, cfg.Browser.TaskDecisionModelID = "decisions", "laya"
+	decider, _, err := New(cfg, nil, nil, nil).resolveBrowserDecider(context.Background(), browserapi.Chat{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -67,17 +67,17 @@ func TestRankTaskLinksFallsBackToKeywordsWhenDeciderFails(t *testing.T) {
 }
 
 func TestTaskDeciderTracesTheModel(t *testing.T) {
-	if _, trace := taskDecider(context.Background(), nil); !strings.Contains(trace, "keywords") {
+	if _, trace := taskDecider(context.Background(), browserapi.Chat{}, nil); !strings.Contains(trace, "keywords") {
 		t.Fatalf("trace without resolver = %q", trace)
 	}
-	failing := func(context.Context) (Decider, string, error) {
-		return nil, "", errors.New("no provider serves a decision model")
+	failing := func(context.Context, browserapi.Chat) (Decider, string, error) {
+		return nil, "", errors.New("no model is available")
 	}
-	if decider, trace := taskDecider(context.Background(), failing); decider != nil || !strings.Contains(trace, "no provider serves a decision model") {
+	if decider, trace := taskDecider(context.Background(), browserapi.Chat{}, failing); decider != nil || !strings.Contains(trace, "no model is available") {
 		t.Fatalf("trace for failed resolve = %q", trace)
 	}
-	resolved := func(context.Context) (Decider, string, error) { return fakeDecider{}, "laya/laya", nil }
-	if decider, trace := taskDecider(context.Background(), resolved); decider == nil || !strings.Contains(trace, "laya/laya") {
+	resolved := func(context.Context, browserapi.Chat) (Decider, string, error) { return fakeDecider{}, "the chat model", nil }
+	if decider, trace := taskDecider(context.Background(), browserapi.Chat{}, resolved); decider == nil || !strings.Contains(trace, "the chat model") {
 		t.Fatalf("trace for resolved decider = %q", trace)
 	}
 }

@@ -117,11 +117,11 @@ func (m *Manager) Task(ctx context.Context, chat browserapi.Chat, request browse
 				tracker.step(extractorNote)
 				var decider Decider
 				if extractor == nil {
-					decider = m.findTaskDecider(ctx, resolveDecider, tracker)
+					decider = m.findTaskDecider(ctx, chat, resolveDecider, tracker)
 				}
 				result, taskErr = m.runInformationTask(ctx, executable, decider, extractor, cfg.TaskMaxSteps, goal, start, tracker)
 			} else {
-				result, taskErr = m.runObscuraTask(ctx, executable, m.findTaskDecider(ctx, resolveDecider, tracker), cfg.TaskMaxSteps, goal, start, tracker)
+				result, taskErr = m.runObscuraTask(ctx, executable, m.findTaskDecider(ctx, chat, resolveDecider, tracker), cfg.TaskMaxSteps, goal, start, tracker)
 			}
 			if taskErr == nil && result.Status == "completed" {
 				return result, nil
@@ -135,9 +135,9 @@ func (m *Manager) Task(ctx context.Context, chat browserapi.Chat, request browse
 }
 
 // findTaskDecider resolves the task's decider and records the choice.
-func (m *Manager) findTaskDecider(ctx context.Context, resolve DeciderResolver, tracker *taskTracker) Decider {
+func (m *Manager) findTaskDecider(ctx context.Context, chat browserapi.Chat, resolve DeciderResolver, tracker *taskTracker) Decider {
 	tracker.doing("Finding a model for decisions")
-	decider, note := taskDecider(ctx, resolve)
+	decider, note := taskDecider(ctx, chat, resolve)
 	tracker.step(note)
 	return decider
 }
@@ -779,11 +779,11 @@ func wordsIn(text string, words []string) []string {
 
 // taskDecider resolves the task's decider and describes the choice for the
 // trace. Without one, links and pages are judged by keywords.
-func taskDecider(ctx context.Context, resolve DeciderResolver) (Decider, string) {
+func taskDecider(ctx context.Context, chat browserapi.Chat, resolve DeciderResolver) (Decider, string) {
 	if resolve == nil {
 		return nil, "No model is available for decisions; judging by keywords"
 	}
-	decider, name, err := resolve(ctx)
+	decider, name, err := resolve(ctx, chat)
 	if err != nil {
 		return nil, "No model is available for decisions, judging by keywords: " + err.Error()
 	}

@@ -7335,7 +7335,7 @@ function timeoutLabel(value) {
           return parts[1] || fallback;
         },
         ttsModelLabel() { return this.labelForModelValue(this.ttsModelValue(), 'First detected TTS model'); },
-        decisionModelLabel() { return this.labelForModelValue(this.decisionModelValue(), 'First detected decision model'); },
+        decisionModelLabel() { return this.labelForModelValue(this.decisionModelValue(), 'The chat model'); },
         compactionModelLabel() {
           const value = this.compactionModelValue();
           if (value === 'chat') return 'Chat model';
