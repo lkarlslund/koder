@@ -127,6 +127,74 @@ func TestDefaultBrowserConfiguration(t *testing.T) {
 	if cfg.Browser.TaskEngine != "obscura" || cfg.Browser.TaskDecisionModelID != "" || cfg.Browser.TaskMaxSteps != 8 {
 		t.Fatalf("unexpected browser task defaults: %#v", cfg.Browser)
 	}
+	if !cfg.Browser.Chrome.Enabled || !cfg.Browser.Chrome.Headed {
+		t.Fatalf("chrome engine should default to enabled and headed: %#v", cfg.Browser.Chrome)
+	}
+	if cfg.Browser.UserChrome.Enabled {
+		t.Fatalf("user chrome engine should default to disabled: %#v", cfg.Browser.UserChrome)
+	}
+	if !cfg.Browser.Obscura.Enabled {
+		t.Fatalf("obscura engine should default to enabled: %#v", cfg.Browser.Obscura)
+	}
+	if cfg.Browser.Task.MaxSteps != 8 || cfg.Browser.Task.ModelID != "" {
+		t.Fatalf("unexpected browser task-model defaults: %#v", cfg.Browser.Task)
+	}
+}
+
+func TestBrowserLegacyMigration(t *testing.T) {
+	t.Run("sandboxed chrome", func(t *testing.T) {
+		b := Browser{Enabled: true, Executable: "/opt/chrome", Headed: true, TaskEngine: "obscura", TaskMaxSteps: 5}
+		normalizeBrowser(&b, Default().Browser)
+		if b.Chrome != (BrowserChrome{Enabled: true, Executable: "/opt/chrome", Headed: true}) {
+			t.Fatalf("chrome not migrated: %#v", b.Chrome)
+		}
+		if b.UserChrome.Enabled {
+			t.Fatalf("user chrome should stay disabled: %#v", b.UserChrome)
+		}
+		if !b.Obscura.Enabled {
+			t.Fatalf("obscura should be enabled for the obscura task engine: %#v", b.Obscura)
+		}
+		if b.Task.MaxSteps != 5 {
+			t.Fatalf("task max steps not migrated: %#v", b.Task)
+		}
+	})
+	t.Run("attached user chrome", func(t *testing.T) {
+		b := Browser{Enabled: true, Attach: "http://127.0.0.1:9222", TaskEngine: "chrome"}
+		normalizeBrowser(&b, Default().Browser)
+		if b.UserChrome != (BrowserUserChrome{Enabled: true, Attach: "http://127.0.0.1:9222"}) {
+			t.Fatalf("user chrome not migrated: %#v", b.UserChrome)
+		}
+		if b.Chrome.Enabled {
+			t.Fatalf("chrome engine should stay disabled when attaching: %#v", b.Chrome)
+		}
+		if b.Obscura.Enabled {
+			t.Fatalf("obscura should stay disabled for a non-obscura task engine: %#v", b.Obscura)
+		}
+	})
+	t.Run("disabled browser migrates nothing", func(t *testing.T) {
+		b := Browser{Enabled: false, Executable: "/opt/chrome"}
+		normalizeBrowser(&b, Default().Browser)
+		if b.Chrome.Enabled || b.UserChrome.Enabled || b.Obscura.Enabled {
+			t.Fatalf("no engine should be enabled when the browser is disabled: %#v", b)
+		}
+	})
+	t.Run("engine config is not overwritten", func(t *testing.T) {
+		b := Browser{Enabled: true, Attach: "http://127.0.0.1:9222", Obscura: BrowserObscura{Enabled: true, Stealth: true}}
+		normalizeBrowser(&b, Default().Browser)
+		if b.UserChrome.Enabled || b.Chrome.Enabled {
+			t.Fatalf("migration should be skipped when an engine is already configured: %#v", b)
+		}
+		if !b.Obscura.Stealth {
+			t.Fatalf("existing obscura config should be preserved: %#v", b.Obscura)
+		}
+	})
+	t.Run("pinned task model migrates", func(t *testing.T) {
+		b := Browser{Enabled: true, TaskDecisionProviderID: "local", TaskDecisionModelID: "qwen", TaskMaxSteps: 12}
+		normalizeBrowser(&b, Default().Browser)
+		if b.Task != (BrowserTask{ModelProviderID: "local", ModelID: "qwen", MaxSteps: 12}) {
+			t.Fatalf("task model not migrated: %#v", b.Task)
+		}
+	})
 }
 
 func TestLoadUsesKoderDataDirEnv(t *testing.T) {

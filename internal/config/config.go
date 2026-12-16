@@ -88,22 +88,103 @@ type Skills struct {
 	CatalogMaxChars int      `toml:"catalog_max_chars"`
 }
 
-type Browser struct {
+// BrowserChrome configures Koder's own sandboxed Chrome engine, which Koder
+// launches and owns.
+type BrowserChrome struct {
 	Enabled    bool   `toml:"enabled"`
-	Executable string `toml:"executable"`
-	// Attach makes Koder use a Chrome the user already runs instead of
-	// starting its own: "auto" finds it through the DevToolsActivePort file
-	// that Chrome writes when remote debugging is on, and an address such as
-	// http://127.0.0.1:9222 or a ws:// DevTools URL names it. Empty starts
-	// Koder's own sandboxed Chrome.
-	Attach           string        `toml:"attach,omitempty"`
-	Headed           bool          `toml:"headed"`
+	Executable string `toml:"executable,omitempty"`
+	Headed     bool   `toml:"headed,omitempty"`
+}
+
+// BrowserUserChrome configures attaching to a Chrome the user already runs,
+// instead of Koder starting its own.
+type BrowserUserChrome struct {
+	Enabled bool `toml:"enabled"`
+	// Attach names the running Chrome: "auto" finds it through the
+	// DevToolsActivePort file that Chrome writes when remote debugging is on,
+	// and an address such as http://127.0.0.1:9222 or a ws:// DevTools URL
+	// names it directly.
+	Attach string `toml:"attach,omitempty"`
+}
+
+// BrowserObscura configures Koder's bundled Obscura engine, which Koder starts
+// as a CDP server on demand and attaches to.
+type BrowserObscura struct {
+	Enabled    bool   `toml:"enabled"`
+	Executable string `toml:"executable,omitempty"`
+	Stealth    bool   `toml:"stealth,omitempty"`
+}
+
+// BrowserTask configures the model that drives browser tasks. An empty model
+// uses the chat's own model; set a provider and model to pin another.
+type BrowserTask struct {
+	ModelProviderID string `toml:"model_provider_id,omitempty"`
+	ModelID         string `toml:"model_id,omitempty"`
+	MaxSteps        int    `toml:"max_steps"`
+}
+
+// normalizeBrowser migrates the pre-engine flat browser settings into the
+// engine sub-structs and fills task defaults. Migration runs only when no
+// engine sub-struct is configured yet, so a config that already uses the
+// sub-structs is left untouched.
+func normalizeBrowser(b *Browser, def Browser) {
+	noEngines := b.Chrome == (BrowserChrome{}) &&
+		b.UserChrome == (BrowserUserChrome{}) &&
+		b.Obscura == (BrowserObscura{})
+	if noEngines && b.Enabled {
+		if b.Attach != "" {
+			b.UserChrome = BrowserUserChrome{Enabled: true, Attach: b.Attach}
+		} else {
+			b.Chrome = BrowserChrome{Enabled: true, Executable: b.Executable, Headed: b.Headed}
+		}
+		// The legacy task engine decided whether Obscura ran at all.
+		if b.TaskEngine == "" || b.TaskEngine == "obscura" {
+			b.Obscura.Enabled = true
+		}
+	}
+	if b.Task == (BrowserTask{}) {
+		b.Task = BrowserTask{
+			ModelProviderID: b.TaskDecisionProviderID,
+			ModelID:         b.TaskDecisionModelID,
+			MaxSteps:        b.TaskMaxSteps,
+		}
+	}
+	b.Chrome.Executable = strings.TrimSpace(b.Chrome.Executable)
+	b.UserChrome.Attach = strings.TrimSpace(b.UserChrome.Attach)
+	b.Obscura.Executable = strings.TrimSpace(b.Obscura.Executable)
+	b.Task.ModelProviderID = strings.TrimSpace(b.Task.ModelProviderID)
+	b.Task.ModelID = strings.TrimSpace(b.Task.ModelID)
+	if b.Task.MaxSteps <= 0 {
+		b.Task.MaxSteps = def.Task.MaxSteps
+	}
+	if b.Task.MaxSteps > 32 {
+		b.Task.MaxSteps = 32
+	}
+}
+
+type Browser struct {
+	// Chrome, UserChrome and Obscura each configure one browser engine. A tab
+	// is opened in one named engine and every later action follows that tab.
+	Chrome     BrowserChrome     `toml:"chrome"`
+	UserChrome BrowserUserChrome `toml:"user_chrome"`
+	Obscura    BrowserObscura    `toml:"obscura"`
+	// Task configures the model and step budget for browser tasks.
+	Task BrowserTask `toml:"task"`
+
 	OperationTimeout time.Duration `toml:"operation_timeout"`
 	MaxTabsPerChat   int           `toml:"max_tabs_per_chat"`
 	MaxTabsGlobal    int           `toml:"max_tabs_global"`
-	TaskEngine       string        `toml:"task_engine"`
+
+	// The fields below are the pre-engine flat settings. They are kept so old
+	// configs load unchanged; normalizeBrowser migrates them into the engine
+	// sub-structs above. New configuration should use the sub-structs.
+	Enabled    bool   `toml:"enabled"`
+	Executable string `toml:"executable"`
+	Attach     string `toml:"attach,omitempty"`
+	Headed     bool   `toml:"headed"`
+	TaskEngine string `toml:"task_engine"`
 	// TaskDecisionProviderID and TaskDecisionModelID pin the decision model
-	// that ranks task links; empty uses the first detected decision model.
+	// that ranks task links; empty uses the chat's own model.
 	TaskDecisionProviderID string `toml:"task_decision_provider_id,omitempty"`
 	TaskDecisionModelID    string `toml:"task_decision_model_id,omitempty"`
 	TaskMaxSteps           int    `toml:"task_max_steps"`
@@ -403,11 +484,14 @@ func Default() Config {
 		},
 		Tools: Tools{Enabled: toolDefaults},
 		Browser: Browser{
-			Enabled:          true,
-			Headed:           true,
+			Chrome:           BrowserChrome{Enabled: true, Headed: true},
+			Obscura:          BrowserObscura{Enabled: true},
+			Task:             BrowserTask{MaxSteps: defaultBrowserTaskMaxSteps},
 			OperationTimeout: defaultBrowserTimeout,
 			MaxTabsPerChat:   defaultBrowserTabsPerChat,
 			MaxTabsGlobal:    defaultBrowserTabsGlobal,
+			Enabled:          true,
+			Headed:           true,
 			TaskEngine:       "obscura",
 			TaskMaxSteps:     defaultBrowserTaskMaxSteps,
 		},
@@ -509,6 +593,7 @@ func (c *Config) applyDefaults() {
 	if c.Browser.TaskMaxSteps > 32 {
 		c.Browser.TaskMaxSteps = 32
 	}
+	normalizeBrowser(&c.Browser, def.Browser)
 	if c.Browser.OperationTimeout <= 0 {
 		c.Browser.OperationTimeout = def.Browser.OperationTimeout
 	}
