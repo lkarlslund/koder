@@ -28,7 +28,7 @@ import (
 // that, and may be a decision model or a chat model.
 func (e *Engine) resolveBrowserDecider(ctx context.Context, chat browserapi.Chat) (browser.Decider, string, error) {
 	cfg := e.settings.Snapshot()
-	providerID, modelID := cfg.Browser.TaskDecisionProviderID, cfg.Browser.TaskDecisionModelID
+	providerID, modelID := cfg.Browser.Task.ModelProviderID, cfg.Browser.Task.ModelID
 	selection := domain.Chat{ID: chat.ChatID, ProviderID: chat.ProviderID, ModelID: chat.ModelID}
 	name := "the chat model"
 	if modelID != "" {

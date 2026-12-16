@@ -728,3 +728,45 @@ func TestMCPServerResolvesBearerTokenEnv(t *testing.T) {
 		t.Fatalf("expected bearer token from env, got %q", server.BearerToken)
 	}
 }
+
+// TestLoadMigratesAPreEngineBrowserSection loads a config written before the
+// browser engines existed. Decoding starts from the defaults, so the loader
+// must still migrate the flat settings rather than keep default engines.
+func TestLoadMigratesAPreEngineBrowserSection(t *testing.T) {
+	dataDir := t.TempDir()
+	t.Setenv("KODER_DATA_DIR", dataDir)
+	old := "[browser]\nenabled = true\nexecutable = ''\nattach = 'auto'\nheaded = false\noperation_timeout = 30000000000\nmax_tabs_per_chat = 8\nmax_tabs_global = 32\ntask_engine = 'obscura'\ntask_decision_provider_id = 'laya'\ntask_decision_model_id = 'laya'\ntask_max_steps = 6\n"
+	if err := os.WriteFile(filepath.Join(dataDir, "config.toml"), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := cfg.Browser
+	if b.Chrome.Enabled || !b.UserChrome.Enabled || b.UserChrome.Attach != "auto" || !b.Obscura.Enabled {
+		t.Fatalf("engines not migrated from attach=auto: chrome=%#v user=%#v obscura=%#v", b.Chrome, b.UserChrome, b.Obscura)
+	}
+	if b.Task != (BrowserTask{ModelProviderID: "laya", ModelID: "laya", MaxSteps: 6}) {
+		t.Fatalf("task not migrated: %#v", b.Task)
+	}
+
+	// Once saved with engine tables, those tables win over the flat fields.
+	b.UserChrome.Enabled = false
+	b.Chrome.Enabled = true
+	b.Task = BrowserTask{MaxSteps: 4}
+	cfg.Browser = b
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.Browser.Chrome.Enabled || again.Browser.UserChrome.Enabled {
+		t.Fatalf("saved engine tables should win: %#v", again.Browser)
+	}
+	if again.Browser.Task.ModelID != "" || again.Browser.TaskDecisionModelID != "" || again.Browser.TaskMaxSteps != 4 {
+		t.Fatalf("flat task fields should mirror the task table: %#v", again.Browser)
+	}
+}

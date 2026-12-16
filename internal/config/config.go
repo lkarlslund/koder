@@ -149,6 +149,9 @@ func normalizeBrowser(b *Browser, def Browser) {
 			MaxSteps:        b.TaskMaxSteps,
 		}
 	}
+	// The flat task fields mirror the task section, which wins, so settings
+	// that still read them show the model the task really uses.
+	b.TaskDecisionProviderID, b.TaskDecisionModelID = b.Task.ModelProviderID, b.Task.ModelID
 	b.Chrome.Executable = strings.TrimSpace(b.Chrome.Executable)
 	b.UserChrome.Attach = strings.TrimSpace(b.UserChrome.Attach)
 	b.Obscura.Executable = strings.TrimSpace(b.Obscura.Executable)
@@ -160,6 +163,17 @@ func normalizeBrowser(b *Browser, def Browser) {
 	if b.Task.MaxSteps > 32 {
 		b.Task.MaxSteps = 32
 	}
+	b.TaskMaxSteps = b.Task.MaxSteps
+}
+
+// hasTable reports whether TOML data declares the named table.
+func hasTable(data []byte, name string) bool {
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if strings.TrimSpace(line) == "["+name+"]" {
+			return true
+		}
+	}
+	return false
 }
 
 type Browser struct {
@@ -452,6 +466,18 @@ func LoadWithOptions(opts LoadOptions) (Config, error) {
 	}
 	if !strings.Contains(string(data), "[browser]") {
 		cfg.Browser = Default().Browser
+	} else {
+		// Decoding starts from the defaults, so an engine table the file does
+		// not have arrives filled in. Clear the ones a pre-engine file lacks,
+		// so normalizeBrowser migrates its flat settings instead.
+		if !hasTable(data, "browser.chrome") && !hasTable(data, "browser.user_chrome") && !hasTable(data, "browser.obscura") {
+			cfg.Browser.Chrome = BrowserChrome{}
+			cfg.Browser.UserChrome = BrowserUserChrome{}
+			cfg.Browser.Obscura = BrowserObscura{}
+		}
+		if !hasTable(data, "browser.task") {
+			cfg.Browser.Task = BrowserTask{}
+		}
 	}
 	if !strings.Contains(string(data), "[codex]") {
 		cfg.Codex = Default().Codex

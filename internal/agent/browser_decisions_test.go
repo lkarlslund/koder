@@ -42,7 +42,7 @@ func TestResolveBrowserDeciderUsesPinnedDecisionModel(t *testing.T) {
 	cfg := testConfig(t)
 	cfg.Providers["chat"] = config.Provider{BaseURL: server.URL + "/v1", Features: &config.ProviderFeatures{Chat: true}}
 	cfg.Providers["decisions"] = config.Provider{BaseURL: server.URL + "/v1", Features: &config.ProviderFeatures{Decisions: true}}
-	cfg.Browser.TaskDecisionProviderID, cfg.Browser.TaskDecisionModelID = "decisions", "laya"
+	cfg.Browser.Task.ModelProviderID, cfg.Browser.Task.ModelID = "decisions", "laya"
 	engine := New(cfg, nil, nil, nil)
 
 	decider, name, err := engine.resolveBrowserDecider(context.Background(), browserapi.Chat{})
@@ -95,7 +95,7 @@ func TestResolveBrowserDeciderUsesPinnedChatModel(t *testing.T) {
 	cfg := testConfig(t)
 	cfg.Providers["local"] = config.Provider{BaseURL: server.URL + "/v1", Features: &config.ProviderFeatures{Chat: true}}
 	cfg.SetModelConfig(config.ModelConfig{ProviderID: "local", ModelID: "qwen", ContextWindow: 32768})
-	cfg.Browser.TaskDecisionProviderID, cfg.Browser.TaskDecisionModelID = "local", "qwen"
+	cfg.Browser.Task.ModelProviderID, cfg.Browser.Task.ModelID = "local", "qwen"
 	engine := New(cfg, nil, nil, nil)
 
 	decider, name, err := engine.resolveBrowserDecider(context.Background(), browserapi.Chat{})
@@ -200,7 +200,7 @@ func TestDecisionPageRelevanceShortensTextUntilTheModelReadsIt(t *testing.T) {
 
 	cfg := testConfig(t)
 	cfg.Providers["decisions"] = config.Provider{BaseURL: server.URL + "/v1", Features: &config.ProviderFeatures{Decisions: true}}
-	cfg.Browser.TaskDecisionProviderID, cfg.Browser.TaskDecisionModelID = "decisions", "laya"
+	cfg.Browser.Task.ModelProviderID, cfg.Browser.Task.ModelID = "decisions", "laya"
 	decider, _, err := New(cfg, nil, nil, nil).resolveBrowserDecider(context.Background(), browserapi.Chat{})
 	if err != nil {
 		t.Fatal(err)
