@@ -417,3 +417,38 @@ func TestNewFactsDropsBulletsFoundBefore(t *testing.T) {
 		t.Fatalf("page with only repeats = %q", got)
 	}
 }
+
+// A forum that shows a browser it does not support only a notice keeps its
+// topic in noscript, which the script-free copy unwraps and renders.
+func TestObscuraPageReadsNoscriptContentBehindABrowserNotice(t *testing.T) {
+	dir := t.TempDir()
+	script := "#!/bin/sh\nfor last; do :; done\n" +
+		"case \"$*\" in *original*) echo '<!doctype html><title>Topic</title><script>boot()</script><noscript data-path=\"/t/1\"><h1>Grant a badge</h1><p>Admins can grant a badge to one user from the badge page.</p></noscript>'; exit 0;; esac\n" +
+		"case \"$last\" in file://*) path=${last#file://}; grep -q '<noscript' \"$path\" && exit 1; printf '# Grant a badge\\n\\nAdmins can grant a badge to one user from the badge page, choosing the user and an optional reason.\\n'; exit 0;; esac\n" +
+		"echo 'Unfortunately, your browser is unsupported.'; exit 0\n"
+	executable := filepath.Join(dir, "obscura")
+	if err := os.WriteFile(executable, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	page, err := obscuraPage(context.Background(), executable, t.TempDir(), "https://forum.example.org/t/1")
+	if err != nil || !strings.Contains(page.Text, "grant a badge to one user") {
+		t.Fatalf("page = %#v, %v", page, err)
+	}
+}
+
+// A short page whose script-free copy holds no more stays as rendered.
+func TestObscuraPageKeepsAShortRenderWhenTheCopyIsNoLonger(t *testing.T) {
+	dir := t.TempDir()
+	script := "#!/bin/sh\nfor last; do :; done\n" +
+		"case \"$*\" in *original*) echo '<!doctype html><title>Contact</title><p>Mail us.</p>'; exit 0;; esac\n" +
+		"case \"$last\" in file://*) printf 'Mail us.\\n'; exit 0;; esac\n" +
+		"printf '# Contact\\n\\nMail us at help@example.org.\\n'; exit 0\n"
+	executable := filepath.Join(dir, "obscura")
+	if err := os.WriteFile(executable, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	page, err := obscuraPage(context.Background(), executable, t.TempDir(), "https://example.org/contact")
+	if err != nil || page.Title != "Contact" || !strings.Contains(page.Data, "help@example.org") {
+		t.Fatalf("page = %#v, %v", page, err)
+	}
+}

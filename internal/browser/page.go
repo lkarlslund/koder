@@ -44,8 +44,11 @@ var (
 	markdownTitle = regexp.MustCompile(`(?m)^#\s+(.+)$`)
 	htmlDocument  = regexp.MustCompile(`(?i)<(!doctype html|html)`)
 	scriptElement = regexp.MustCompile(`(?is)<script\b.*?</script\s*>`)
-	baseElement   = regexp.MustCompile(`(?i)<base\s`)
-	headElement   = regexp.MustCompile(`(?i)<head\b[^>]*>`)
+	// noscriptTag matches the tags around content a page shows only without
+	// scripts, such as a forum's crawler view of a topic.
+	noscriptTag = regexp.MustCompile(`(?i)</?noscript\b[^>]*>`)
+	baseElement = regexp.MustCompile(`(?i)<base\s`)
+	headElement = regexp.MustCompile(`(?i)<head\b[^>]*>`)
 	// consentLine matches cookie banners and consent-manager declarations,
 	// which can run to thousands of lines of seemingly readable text.
 	consentLine = regexp.MustCompile(`(?i)cookie|consent|gdpr|storage duration|local storage|personal data|` +
@@ -107,12 +110,29 @@ func obscuraPage(ctx context.Context, executable, storage, rawURL string) (taskP
 			static <- rendering{markdown, err}
 		}()
 	}
-	var standby *rendering
+	var standby, shortFull *rendering
+	textLength := func(r rendering) int { return len(readableText(mainContent(r.markdown))) }
 	for {
 		select {
 		case got := <-full:
 			if got.err == nil {
-				return parseMarkdownPage(rawURL, got.markdown), nil
+				if textLength(got) >= staticArticleText {
+					return parseMarkdownPage(rawURL, got.markdown), nil
+				}
+				// A short render may be all a page shows to a browser it
+				// does not support, such as a forum's notice; its copy
+				// without scripts can hold the content. Keep the longer.
+				if standby != nil {
+					if standby.err == nil && textLength(*standby) > textLength(got) {
+						return parseMarkdownPage(rawURL, standby.markdown), nil
+					}
+					return parseMarkdownPage(rawURL, got.markdown), nil
+				}
+				shortFull, full = &got, nil
+				if !started {
+					startStatic()
+				}
+				continue
 			}
 			if ctx.Err() != nil {
 				return taskPage{}, got.err
@@ -133,7 +153,13 @@ func obscuraPage(ctx context.Context, executable, storage, rawURL string) (taskP
 				startStatic()
 			}
 		case got := <-static:
-			if got.err == nil && (waiting || len(readableText(mainContent(got.markdown))) >= staticArticleText) {
+			if shortFull != nil {
+				if got.err == nil && textLength(got) > textLength(*shortFull) {
+					return parseMarkdownPage(rawURL, got.markdown), nil
+				}
+				return parseMarkdownPage(rawURL, shortFull.markdown), nil
+			}
+			if got.err == nil && (waiting || textLength(got) >= staticArticleText) {
 				return parseMarkdownPage(rawURL, got.markdown), nil
 			}
 			if waiting {
@@ -170,6 +196,9 @@ func obscuraStaticMarkdown(ctx context.Context, executable, storage, rawURL stri
 		return "", errors.New("not an HTML page")
 	}
 	html = scriptElement.ReplaceAll(html, nil)
+	// The copy renders with scripting on, which hides noscript content; the
+	// copy has no scripts, so that content is what a reader would see.
+	html = noscriptTag.ReplaceAll(html, nil)
 	storage = filepath.Join(storage, "static")
 	if err := os.MkdirAll(storage, 0o700); err != nil {
 		return "", err
