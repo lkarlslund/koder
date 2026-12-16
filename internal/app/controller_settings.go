@@ -1510,7 +1510,16 @@ func applyNativeBrowserPreferences(cfg *config.Config, prefs NativeBrowserPrefer
 	if _, ok := cfg.Providers[decisionProviderID]; decisionProviderID != "" && !ok {
 		return fmt.Errorf("browser task decision provider %q is not configured", decisionProviderID)
 	}
-	cfg.Browser = config.Browser{Enabled: prefs.Enabled, Executable: strings.TrimSpace(prefs.Executable), Attach: strings.TrimSpace(prefs.Attach), Headed: prefs.Headed, OperationTimeout: time.Duration(prefs.OperationTimeout) * time.Second, MaxTabsPerChat: prefs.MaxTabsPerChat, MaxTabsGlobal: prefs.MaxTabsGlobal, TaskEngine: taskEngine, TaskDecisionProviderID: decisionProviderID, TaskDecisionModelID: decisionModelID, TaskMaxSteps: prefs.TaskMaxSteps, LegacyTaskDecisionURL: cfg.Browser.LegacyTaskDecisionURL}
+	prev := cfg.Browser
+	attach, executable := strings.TrimSpace(prefs.Attach), strings.TrimSpace(prefs.Executable)
+	cfg.Browser = config.Browser{Enabled: prefs.Enabled, Executable: executable, Attach: attach, Headed: prefs.Headed, OperationTimeout: time.Duration(prefs.OperationTimeout) * time.Second, MaxTabsPerChat: prefs.MaxTabsPerChat, MaxTabsGlobal: prefs.MaxTabsGlobal, TaskEngine: taskEngine, TaskDecisionProviderID: decisionProviderID, TaskDecisionModelID: decisionModelID, TaskMaxSteps: prefs.TaskMaxSteps, LegacyTaskDecisionURL: prev.LegacyTaskDecisionURL}
+	// These preferences describe one Chrome and the task engine; keep the
+	// per-engine sections in step with them, as loading an old config does.
+	cfg.Browser.Chrome = config.BrowserChrome{Enabled: prefs.Enabled && attach == "", Executable: executable, Headed: prefs.Headed}
+	cfg.Browser.UserChrome = config.BrowserUserChrome{Enabled: prefs.Enabled && attach != "", Attach: attach}
+	cfg.Browser.Obscura = prev.Obscura
+	cfg.Browser.Obscura.Enabled = prefs.Enabled && taskEngine == "obscura"
+	cfg.Browser.Task = config.BrowserTask{ModelProviderID: decisionProviderID, ModelID: decisionModelID, MaxSteps: prefs.TaskMaxSteps}
 	return nil
 }
 

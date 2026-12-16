@@ -76,7 +76,9 @@ func TestTaskDeciderTracesTheModel(t *testing.T) {
 	if decider, trace := taskDecider(context.Background(), browserapi.Chat{}, failing); decider != nil || !strings.Contains(trace, "no model is available") {
 		t.Fatalf("trace for failed resolve = %q", trace)
 	}
-	resolved := func(context.Context, browserapi.Chat) (Decider, string, error) { return fakeDecider{}, "the chat model", nil }
+	resolved := func(context.Context, browserapi.Chat) (Decider, string, error) {
+		return fakeDecider{}, "the chat model", nil
+	}
 	if decider, trace := taskDecider(context.Background(), browserapi.Chat{}, resolved); decider == nil || !strings.Contains(trace, "the chat model") {
 		t.Fatalf("trace for resolved decider = %q", trace)
 	}

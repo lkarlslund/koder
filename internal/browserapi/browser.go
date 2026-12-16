@@ -7,6 +7,19 @@ import (
 	"github.com/lkarlslund/koder/internal/id"
 )
 
+// The browser engines a tab can be opened in.
+const (
+	// EngineChrome is Koder's own sandboxed Chrome.
+	EngineChrome = "chrome"
+	// EngineUserChrome is a Chrome the user already runs, which Koder attaches to.
+	EngineUserChrome = "user_chrome"
+	// EngineObscura is an Obscura server Koder starts and attaches to.
+	EngineObscura = "obscura"
+)
+
+// Engines lists every engine in the order they are offered.
+var Engines = []string{EngineChrome, EngineUserChrome, EngineObscura}
+
 type Chat struct {
 	SessionID id.ID
 	ChatID    id.ID
@@ -33,6 +46,8 @@ type Tab struct {
 	Owned    bool   `json:"owned"`
 	Unowned  bool   `json:"unowned"`
 	Selected bool   `json:"selected"`
+	// Browser names the engine the tab lives in.
+	Browser string `json:"browser,omitempty"`
 	// OpenedAt is when Koder opened or adopted the tab.
 	OpenedAt time.Time `json:"opened_at,omitzero"`
 }

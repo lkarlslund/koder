@@ -60,7 +60,7 @@ type Engine struct {
 	modelOverlays modeloverlay.Catalog
 	*modelruntime.Runtime
 	toolsRuntime *toolruntime.Runtime
-	browser      *browser.Manager
+	browser      *browser.Router
 	codex        *codexdriver.Manager
 	claude       *claudedriver.Manager
 	registry     *sessionpkg.Registry
@@ -166,7 +166,7 @@ func New(cfg config.Config, st *store.Store, debug *debugsrv.Recorder, mcpManage
 		modelOverlays: modeloverlay.Load(cfg.ManagedAssetsDir()),
 		retryPause:    modelruntime.DefaultRetryPause,
 	}
-	e.browser = browser.NewManager(cfg.Browser, cfg.StateDir())
+	e.browser = browser.NewRouter(cfg.Browser, cfg.StateDir())
 	e.browser.SetIdleNotifier(e.deliverBrowserIdleNotification)
 	e.browser.SetDeciderResolver(e.resolveBrowserDecider)
 	e.browser.SetExtractorResolver(e.resolveBrowserExtractor)

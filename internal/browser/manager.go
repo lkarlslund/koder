@@ -89,7 +89,11 @@ type Manager struct {
 	idleNotifier func(browserapi.Chat, string)
 	mu           sync.Mutex
 
-	cfg        config.Browser
+	cfg config.Browser
+	// engine names which browser this manager drives: Koder's sandboxed
+	// Chrome, the user's running Chrome, or an Obscura server Koder starts.
+	engine     string
+	obscura    *obscuraServer
 	deciders   DeciderResolver
 	extractors ExtractorResolver
 	stateDir   string
@@ -112,10 +116,17 @@ type Manager struct {
 }
 
 func NewManager(cfg config.Browser, stateDir string) *Manager {
+	return newEngineManager(browserapi.EngineChrome, cfg, filepath.Join(stateDir, "browser"))
+}
+
+// newEngineManager makes a manager for one browser engine that keeps its
+// state under stateDir.
+func newEngineManager(engine string, cfg config.Browser, stateDir string) *Manager {
 	return &Manager{
 		cfg:        cfg,
-		stateDir:   filepath.Join(stateDir, "browser"),
-		profileDir: filepath.Join(stateDir, "browser", "profile"),
+		engine:     engine,
+		stateDir:   stateDir,
+		profileDir: filepath.Join(stateDir, "profile"),
 		state:      stateStopped,
 		tabs:       map[string]*ownedTab{},
 		selected:   map[id.ID]string{},
@@ -125,7 +136,7 @@ func NewManager(cfg config.Browser, stateDir string) *Manager {
 
 func (m *Manager) UpdateConfig(cfg config.Browser) {
 	m.mu.Lock()
-	switched := m.cfg.Attach != cfg.Attach && m.state == stateRunning
+	switched := m.state == stateRunning && (m.cfg.Attach != cfg.Attach || !cfg.Enabled || m.cfg.Obscura != cfg.Obscura)
 	m.cfg = cfg
 	m.mu.Unlock()
 	if switched {
@@ -161,6 +172,13 @@ func (m *Manager) Status(_ context.Context, chat browserapi.Chat) browserapi.Sta
 	}
 	executable, version := m.executable, m.version
 	attached := m.attached || (m.state != stateRunning && m.cfg.Attach != "")
+	if m.engine == browserapi.EngineObscura {
+		// Koder starts and owns the Obscura server; it is not the user's.
+		attached = false
+		if executable == "" || executable == attachedExecutable {
+			executable = obscuraDisplayName
+		}
+	}
 	if attached && executable == "" {
 		executable = attachedExecutable
 	}
@@ -195,13 +213,16 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 	if !m.cfg.Enabled {
 		m.mu.Unlock()
-		return errors.New("browser automation is disabled")
+		return fmt.Errorf("the %s browser is disabled in settings", engineLabel(m.engine))
 	}
 	m.state = stateStarting
 	m.startWait = make(chan struct{})
 	m.lastErr = ""
 	cfg := m.cfg
 	m.mu.Unlock()
+	if m.engine == browserapi.EngineObscura {
+		return m.startObscura(ctx, cfg)
+	}
 	if cfg.Attach != "" {
 		return m.startAttached(ctx, cfg)
 	}
@@ -307,6 +328,8 @@ func (m *Manager) Stop(ctx context.Context) error {
 	browserCtx, stop, allocStop := m.browserCtx, m.stop, m.allocStop
 	attached := m.attached
 	m.attached = false
+	obscura := m.obscura
+	m.obscura = nil
 	var koderTabs []target.ID
 	for _, tab := range m.tabs {
 		koderTabs = append(koderTabs, tab.targetID)
@@ -348,6 +371,7 @@ func (m *Manager) Stop(ctx context.Context) error {
 	if allocStop != nil {
 		allocStop()
 	}
+	obscura.Stop()
 	runtimeErr := os.RemoveAll(filepath.Join(m.stateDir, "run"))
 	return errors.Join(closeErr, preferenceErr, runtimeErr)
 }
@@ -1945,11 +1969,17 @@ func (m *Manager) watchBrowser(browserCtx context.Context) {
 	if m.attached {
 		m.lastErr = "the connection to your Chrome closed"
 	}
+	obscura := m.obscura
+	if obscura != nil {
+		m.lastErr = "the Obscura browser exited unexpectedly"
+	}
+	m.obscura = nil
 	m.attached = false
 	m.mu.Unlock()
 	if allocStop != nil {
 		allocStop()
 	}
+	obscura.Stop()
 	_ = os.RemoveAll(filepath.Join(m.stateDir, "run"))
 }
 

@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"fmt"
+	"github.com/lkarlslund/koder/internal/config"
 	"net"
 	"os"
 	"os/exec"
@@ -139,4 +140,35 @@ func freeLoopbackPort() (int, error) {
 	}
 	defer listener.Close()
 	return listener.Addr().(*net.TCPAddr).Port, nil
+}
+
+// obscuraDisplayName names the Obscura engine in browser status.
+const obscuraDisplayName = "Obscura"
+
+// startObscura starts an Obscura server and attaches to it the way Koder
+// attaches to a running Chrome. The manager owns the server and stops it
+// with the browser.
+func (m *Manager) startObscura(ctx context.Context, cfg config.Browser) error {
+	server, err := startObscuraServer(ctx, cfg.Obscura.Executable, cfg.Obscura.Stealth)
+	if err != nil {
+		m.setError(err)
+		return err
+	}
+	cfg.Attach = server.Address()
+	if err := m.startAttached(ctx, cfg); err != nil {
+		server.Stop()
+		return err
+	}
+	m.mu.Lock()
+	m.obscura = server
+	m.executable = obscuraDisplayName
+	m.mu.Unlock()
+	return nil
+}
+
+// obscuraServerForTest returns the server the manager owns, if any.
+func (m *Manager) obscuraServerForTest() *obscuraServer {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.obscura
 }
