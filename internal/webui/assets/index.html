@@ -1914,7 +1914,7 @@
                     <div class="settings-list-header">
                       <div>
                         <div class="fw-semibold">Rules</div>
-                        <div class="small text-secondary">For MCP functions, write <code>server/function</code>, or <code>server/*</code> for a whole server. For shell tools, write the command; <code>*</code> matches anything.</div>
+                        <div class="small text-secondary">For MCP functions, write <code>server/function</code>, or <code>server/*</code> for a whole server. For tools with actions, such as <code>browser</code>, write the action, such as <code>evaluate</code>. For shell tools, write the command; <code>*</code> matches anything.</div>
                       </div>
                       <button type="button" class="btn btn-sm btn-outline-primary" title="Add rule" aria-label="Add rule" @click="addToolPermissionRule()"><i class="bi bi-plus-lg"></i></button>
                     </div>
@@ -1926,7 +1926,7 @@
                         <div class="tool-permission-rule">
                           <div class="tool-permission-rule-row">
                             <select class="form-select form-select-sm tool-permission-tool" x-model="rule.tool" aria-label="Tool"><template x-for="option in toolPermissionToolOptions(rule)" :key="option.value"><option :value="option.value" x-text="option.label" :selected="option.value === rule.tool"></option></template></select>
-                            <input class="form-control form-control-sm tool-permission-pattern" x-model="rule.pattern" :placeholder="toolPermissionPatternPlaceholder(rule)" :list="rule.tool === 'mcp' ? 'tool-permission-mcp-targets' : null" autocomplete="off" spellcheck="false" aria-label="Applies to">
+                            <input class="form-control form-control-sm tool-permission-pattern" x-model="rule.pattern" :placeholder="toolPermissionPatternPlaceholder(rule)" :list="toolPermissionPatternList(rule)" autocomplete="off" spellcheck="false" aria-label="Applies to">
                             <select class="form-select form-select-sm tool-permission-action" x-model="rule.action" aria-label="Action"><template x-for="action in toolPermissionActions()" :key="action.value"><option :value="action.value" x-text="action.label" :selected="action.value === rule.action"></option></template></select>
                             <button type="button" class="btn btn-sm btn-outline-danger tool-permission-delete" title="Delete rule" aria-label="Delete rule" @click="deleteToolPermissionRule(idx)"><i class="bi bi-trash"></i></button>
                           </div>
@@ -1935,6 +1935,7 @@
                       </template>
                     </div>
                     <datalist id="tool-permission-mcp-targets"><template x-for="target in toolPermissionMCPTargets()" :key="target"><option :value="target"></option></template></datalist>
+                    <template x-for="item in settings.tool_permissions.action_tools || []" :key="item.tool"><datalist :id="'tool-permission-actions-' + item.tool"><template x-for="action in item.actions" :key="action"><option :value="action"></option></template></datalist></template>
                     <div class="settings-field">
                       <div class="settings-field-label"><label class="settings-field-title" for="tool-permission-read-only">Ask for read-only MCP functions too</label><div class="settings-field-help">Off: a function its server marks read-only runs without asking, unless a rule names that function.</div></div>
                       <div class="settings-field-control"><label class="toggle-switch"><input id="tool-permission-read-only" class="toggle-switch-input" type="checkbox" x-model="settings.tool_permissions.policy.ask_read_only_mcp"><span class="toggle-switch-track" aria-hidden="true"></span><span class="toggle-switch-label" x-text="settings.tool_permissions.policy.ask_read_only_mcp ? 'On' : 'Off'"></span></label></div>

@@ -2,6 +2,8 @@ package tools_test
 
 import (
 	"context"
+	"github.com/lkarlslund/koder/internal/accesssettings"
+	"github.com/lkarlslund/koder/internal/permissionprofile"
 	"strings"
 	"testing"
 
@@ -340,5 +342,24 @@ func executionForbiddenChatTools() []tools.ID {
 		domain.ToolKindChatArchive,
 		domain.ToolKindChatRename,
 		domain.ToolKindChatCleanup,
+	}
+}
+
+// A permission rule for one browser action gates that action only: the rule
+// pattern is matched against the browser tool's action.
+func TestToolPolicyGatesOneBrowserAction(t *testing.T) {
+	policy := permissionprofile.ToolPolicy{
+		Default: accesssettings.PermissionModeAllow,
+		Rules:   []permissionprofile.ToolRule{{Tool: tools.Browser.String(), Pattern: "evaluate", Action: accesssettings.PermissionModeAsk}},
+	}
+	decide := func(action string) accesssettings.PermissionMode {
+		req := tools.Request{Tool: tools.Browser, Args: map[string]string{"action": action, "expression": "document.title"}}
+		return policy.Evaluate(nil, permissionprofile.ToolRequest{Tool: req.Tool, Target: tools.PermissionTarget(req)}).Mode
+	}
+	if got := decide("evaluate"); got != accesssettings.PermissionModeAsk {
+		t.Fatalf("browser evaluate = %s, want ask", got)
+	}
+	if got := decide("click"); got != accesssettings.PermissionModeAllow {
+		t.Fatalf("browser click = %s, want allow", got)
 	}
 }

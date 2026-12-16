@@ -6854,8 +6854,17 @@ function timeoutLabel(value) {
 		toolPermissionToolLabel(tool) {
 		  if (tool === '*') return 'Any tool';
 		  if (tool === 'mcp') return 'MCP functions';
-		  const item = (this.settings?.tool_defaults || []).find(item => item.tool === tool);
+		  const item = (this.settings?.tool_defaults || []).find(item => item.tool === tool) || this.toolPermissionActionTool(tool);
 		  return item?.label || tool;
+		},
+		// toolPermissionActionTool is a native tool with actions, such as
+		// browser, whose rules can name one action.
+		toolPermissionActionTool(tool) {
+		  return (this.settings?.tool_permissions?.action_tools || []).find(item => item.tool === tool) || null;
+		},
+		toolPermissionPatternList(rule) {
+		  if (rule?.tool === 'mcp') return 'tool-permission-mcp-targets';
+		  return this.toolPermissionActionTool(rule?.tool) ? 'tool-permission-actions-' + rule.tool : null;
 		},
 		// toolPermissionToolOptions lists MCP, the native tools, and "any
 		// tool", keeping a rule's own tool even if it is not registered.
@@ -6864,6 +6873,10 @@ function timeoutLabel(value) {
 			.filter(item => item.tool && item.tool !== 'mcp')
 			.map(item => ({value: item.tool, label: item.label || item.tool}))
 			.sort((a, b) => a.label.localeCompare(b.label));
+		  for (const item of this.settings?.tool_permissions?.action_tools || []) {
+			if (!native.some(option => option.value === item.tool)) native.push({value: item.tool, label: item.label || item.tool});
+		  }
+		  native.sort((a, b) => a.label.localeCompare(b.label));
 		  const options = [{value: 'mcp', label: 'MCP functions'}, ...native, {value: '*', label: 'Any tool'}];
 		  if (rule?.tool && !options.some(option => option.value === rule.tool)) options.push({value: rule.tool, label: rule.tool});
 		  return options;
@@ -6880,6 +6893,8 @@ function timeoutLabel(value) {
 		toolPermissionPatternPlaceholder(rule) {
 		  if (rule?.tool === 'mcp') return 'server/function, server/*, or *';
 		  if (rule?.tool === 'bash' || rule?.tool === 'exec_command') return 'Command, such as git push*';
+		  const actionTool = this.toolPermissionActionTool(rule?.tool);
+		  if (actionTool) return 'Action, such as ' + (actionTool.actions.includes('evaluate') ? 'evaluate' : actionTool.actions[0]) + ', or *';
 		  return '* for every call';
 		},
 		// toolPermissionRuleSummary says in words what a rule does.
@@ -6897,6 +6912,9 @@ function timeoutLabel(value) {
 			else if (server && !/[*?]/.test(server)) subject = 'every function of the ' + server + ' MCP server';
 			else if (wildcard) subject = 'MCP functions matching ' + pattern;
 			else subject = 'the MCP function ' + pattern;
+		  } else if (this.toolPermissionActionTool(rule?.tool) && !every) {
+			const label = this.toolPermissionToolLabel(rule?.tool);
+			subject = wildcard ? label + ' actions matching ' + pattern : 'the ' + label + ' action ' + pattern;
 		  } else {
 			const label = this.toolPermissionToolLabel(rule?.tool);
 			subject = every ? 'every ' + label + ' call' : label + ' calls matching ' + pattern;

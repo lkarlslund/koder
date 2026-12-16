@@ -215,3 +215,80 @@ func TestToolPermissionsSettingsTabEditsRules(t *testing.T) {
 		t.Fatalf("saved rules = %#v", rules)
 	}
 }
+
+// A rule can name one action of a native tool with actions: the editor
+// offers browser as a tool and suggests its actions.
+func TestToolPermissionsRuleNamesABrowserAction(t *testing.T) {
+	ctrl := newTestControllerWithWorkdir(t, t.TempDir())
+	state := selectedTestState(t, ctrl)
+	serverCtx, stopServer := context.WithCancel(context.Background())
+	srv := startBrowserTestServer(t, serverCtx, ctrl)
+	t.Cleanup(func() { stopServer(); _ = srv.server.Close() })
+	ctx := mobileBrowser(t)
+
+	const app = `Alpine.$data(document.documentElement)`
+	var view struct {
+		ToolOffered bool
+		Suggested   []string
+		Placeholder string
+		Summary     string
+	}
+	if err := chromedp.Run(ctx,
+		chromedp.EmulateViewport(1440, 1000),
+		chromedp.Navigate(srv.URL()+"/s/"+string(state.Session.ID)),
+		chromedp.Poll(app+`.sessionLoadedMode() && `+app+`.connected`, nil, chromedp.WithPollingTimeout(20*time.Second)),
+		chromedp.Evaluate(app+`.openSettingsDialog('permissions')`, nil),
+		chromedp.Poll(`!!document.querySelector('.tool-permission-rule')?.offsetParent`, nil, chromedp.WithPollingTimeout(10*time.Second)),
+		chromedp.Click(`button[aria-label="Add rule"]`, chromedp.ByQuery),
+		chromedp.Poll(`document.querySelectorAll('.tool-permission-rule').length === 2`, nil, chromedp.WithPollingTimeout(3*time.Second)),
+		chromedp.Evaluate(`(() => {
+			const row = document.querySelectorAll('.tool-permission-rule')[1];
+			const tool = row.querySelector('.tool-permission-tool');
+			const offered = Array.from(tool.options).some(o => o.value === 'browser');
+			tool.value = 'browser'; tool.dispatchEvent(new Event('change', {bubbles: true}));
+			return offered;
+		})()`, &view.ToolOffered),
+		chromedp.Sleep(150*time.Millisecond),
+		chromedp.Evaluate(`document.querySelectorAll('.tool-permission-rule')[1].querySelector('.tool-permission-pattern').select()`, nil),
+		chromedp.SendKeys(`.settings-rule-list > div.tool-permission-rule:nth-of-type(2) .tool-permission-pattern`, "evaluate", chromedp.ByQuery),
+		chromedp.Sleep(150*time.Millisecond),
+		chromedp.Evaluate(`(() => {
+			const row = document.querySelectorAll('.tool-permission-rule')[1];
+			const pattern = row.querySelector('.tool-permission-pattern');
+			return {
+				ToolOffered: true,
+				Suggested: Array.from(pattern.list?.options || []).map(o => o.value),
+				Placeholder: pattern.placeholder,
+				Summary: row.querySelector('.tool-permission-rule-summary').textContent.trim(),
+			};
+		})()`, &view),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(view.Suggested, "evaluate") || !slices.Contains(view.Suggested, "open") {
+		t.Fatalf("suggested browser actions = %v", view.Suggested)
+	}
+	if !strings.Contains(view.Placeholder, "Action") {
+		t.Fatalf("placeholder = %q", view.Placeholder)
+	}
+	if view.Summary != "Asks before running the browser action evaluate." {
+		t.Fatalf("summary = %q", view.Summary)
+	}
+	saveUIShots(t, ctx, "tool-permissions-browser")
+
+	if err := chromedp.Run(ctx,
+		chromedp.Poll(`!document.querySelector('button[title="Save settings"]').disabled`, nil, chromedp.WithPollingTimeout(3*time.Second)),
+		chromedp.Click(`button[title="Save settings"]`, chromedp.ByQuery),
+		chromedp.Poll(app+`.settingsStatus === 'Saved settings'`, nil, chromedp.WithPollingTimeout(10*time.Second)),
+	); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	prefs, err := ctrl.Preferences(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := permissionprofile.ToolRule{Tool: "browser", Pattern: "evaluate", Action: accesssettings.PermissionModeAsk}
+	if rules := prefs.ToolPermissions.Policy.Rules; len(rules) != 2 || rules[1] != want {
+		t.Fatalf("saved rules = %#v", rules)
+	}
+}

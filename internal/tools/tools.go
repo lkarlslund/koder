@@ -798,6 +798,24 @@ func (t ActionTool) Definition(runtime Runtime, spec ToolSpec) (ToolSpec, bool) 
 	return spec, true
 }
 
+// Actions lists the actions of a registered action tool that new requests
+// can use, or nil for a tool without actions or a retired one.
+func Actions(kind ID) []string {
+	tool, spec, ok := lookupWithSpec(kind)
+	if !ok || spec.Legacy {
+		return nil
+	}
+	actionTool, ok := tool.(ActionTool)
+	if !ok {
+		return nil
+	}
+	actions := make([]string, 0, len(actionTool.Routes))
+	for _, route := range actionTool.Routes {
+		actions = append(actions, route.Action)
+	}
+	return actions
+}
+
 func (t ActionTool) routeRequired(action string) []string {
 	for _, route := range t.Routes {
 		if route.Action == action {

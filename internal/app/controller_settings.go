@@ -1426,6 +1426,7 @@ func (c *Controller) preferencesStateLocked(ctx context.Context) (PreferencesSta
 	state.ToolPermissions = &ToolPermissionPreferences{
 		Policy:       c.cfg.ToolPermissions,
 		MCPFunctions: mcpFunctionOptions(c.agent),
+		ActionTools:  actionToolOptions(),
 	}
 	for idx := range state.ModelConfigs {
 		state.ModelConfigs[idx] = decorateModelConfigPreference(c.cfg, state.ModelOverlays, state.ModelConfigs[idx])
@@ -3016,4 +3017,15 @@ func parseDurationOrZero(value string) time.Duration {
 		return 0
 	}
 	return duration
+}
+
+// actionToolOptions lists every current native tool that has actions.
+func actionToolOptions() []ActionToolOption {
+	var out []ActionToolOption
+	for _, kind := range tools.RegisteredIDs() {
+		if actions := tools.Actions(kind); len(actions) > 0 {
+			out = append(out, ActionToolOption{Tool: kind, Label: kind.String(), Actions: actions})
+		}
+	}
+	return out
 }

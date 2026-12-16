@@ -551,6 +551,16 @@ type MCPRuntimeState struct {
 type ToolPermissionPreferences struct {
 	Policy       permissionprofile.ToolPolicy `json:"policy"`
 	MCPFunctions []MCPFunctionOption          `json:"mcp_functions"`
+	// ActionTools lists the native tools with actions, such as browser, so a
+	// rule can name one action: the rule's pattern is matched against it.
+	ActionTools []ActionToolOption `json:"action_tools"`
+}
+
+// ActionToolOption is a native tool and the actions it offers.
+type ActionToolOption struct {
+	Tool    domain.ToolKind `json:"tool"`
+	Label   string          `json:"label"`
+	Actions []string        `json:"actions"`
 }
 
 // MCPFunctionOption is one function a connected MCP server offers.
