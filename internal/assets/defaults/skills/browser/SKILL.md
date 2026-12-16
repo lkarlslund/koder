@@ -55,8 +55,7 @@ expressions in an invoked function such as `(()=>{ /* inspect */ return result }
 top-level `return` is invalid. Do not extract cookies, passwords, authorization
 tokens, or browser profile data. Do not use it to fetch files with
 `XMLHttpRequest` or `fetch`: cross-origin and signed downloads fail that way.
-Use `action=downloads`/`action=download`, `action=response_body`, or
-`action=task` with `outcome=download` instead.
+Use `action=save_url` with the file's link instead.
 
 ## Images and files
 
@@ -65,7 +64,11 @@ Use `action=downloads`/`action=download`, `action=response_body`, or
   redownload it with a shell command.
 - `action=requests` and `action=response_body` give the original loaded bytes.
   Request IDs are opaque and sensitive headers are redacted.
-- `action=downloads` and `action=download` read completed downloads.
+- `action=save_url` fetches a file link with the selected tab's cookies, user
+  agent and page as referer, so signed and logged-in downloads work. Set
+  `save_to_file` to write it to the workspace.
+- `action=downloads` and `action=download` read downloads the browser itself
+  completed.
 - `action=upload` accepts only paths authorized for workspace reading.
 - Without `save_to_file`, browser-generated files become session attachments;
   do not convert them to base64 or create temporary workspace files.

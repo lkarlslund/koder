@@ -131,6 +131,7 @@ const (
 	BrowserDownloads    ID = domain.ToolKindBrowserDownloads
 	BrowserDownloadsOld ID = domain.ToolKindBrowserDownloadsOld
 	BrowserDownload     ID = domain.ToolKindBrowserDownload
+	BrowserSaveURL      ID = domain.ToolKindBrowserSaveURL
 )
 
 func BuiltinIDs() []ID {

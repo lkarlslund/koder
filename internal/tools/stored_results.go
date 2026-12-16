@@ -589,7 +589,7 @@ func compactStoredResultForPart(env storedResultEnvelope, diff string, limits Co
 		BrowserClick, BrowserFill, BrowserType, BrowserPress, BrowserSelect, BrowserCheck, BrowserUncheck,
 		BrowserHover, BrowserDrag, BrowserScroll, BrowserWait, BrowserUpload, BrowserEvaluate,
 		BrowserScreenshot, BrowserImage, BrowserPDF, BrowserConsole, BrowserRequests, BrowserRequest,
-		BrowserResponseBody, BrowserDownloads, BrowserDownloadsOld, BrowserDownload:
+		BrowserResponseBody, BrowserDownloads, BrowserDownloadsOld, BrowserDownload, BrowserSaveURL:
 		return decodeAndFormat[BrowserStoredResult](env.Payload, formatBrowserStoredResult)
 	case Milestones:
 		switch env.Args["action"] {
@@ -1147,7 +1147,7 @@ func formatStoredToolOutput(env storedResultEnvelope) (string, bool) {
 		BrowserClick, BrowserFill, BrowserType, BrowserPress, BrowserSelect, BrowserCheck, BrowserUncheck,
 		BrowserHover, BrowserDrag, BrowserScroll, BrowserWait, BrowserUpload, BrowserEvaluate,
 		BrowserScreenshot, BrowserImage, BrowserPDF, BrowserConsole, BrowserRequests, BrowserRequest,
-		BrowserResponseBody, BrowserDownloads, BrowserDownloadsOld, BrowserDownload:
+		BrowserResponseBody, BrowserDownloads, BrowserDownloadsOld, BrowserDownload, BrowserSaveURL:
 		return decodeAndFormat[BrowserStoredResult](env.Payload, formatBrowserStoredResult)
 	case Milestones:
 		switch env.Args["action"] {

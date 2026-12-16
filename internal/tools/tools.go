@@ -480,7 +480,7 @@ func checkRuntimeAccess(runtime Runtime, req Request) error {
 		return runtime.CheckNetworkAccess()
 	case BrowserStatus, BrowserTask, BrowserTabList, BrowserSnapshot, BrowserFind, BrowserWait, BrowserEvaluate, BrowserScreenshot, BrowserImage,
 		BrowserPDF, BrowserConsole, BrowserRequests, BrowserRequest, BrowserResponseBody, BrowserDownloads,
-		BrowserDownload:
+		BrowserDownload, BrowserSaveURL:
 		if err := runtime.CheckNetworkAccess(); err != nil {
 			return err
 		}

@@ -465,6 +465,11 @@ func (r *Router) Download(ctx context.Context, chat browserapi.Chat, downloadID 
 	return r.current(chat).Download(ctx, chat, downloadID)
 }
 
+// SaveURL fetches a URL with the cookies of the chat's selected tab.
+func (r *Router) SaveURL(ctx context.Context, chat browserapi.Chat, rawURL string, limit int64) (browserapi.Binary, error) {
+	return r.current(chat).SaveURL(ctx, chat, rawURL, limit)
+}
+
 // Task runs a browser task. Its Chrome hand-off needs a Chrome engine, so a
 // chat working in Obscura runs the task through the first enabled Chrome.
 func (r *Router) Task(ctx context.Context, chat browserapi.Chat, request browserapi.TaskRequest) (browserapi.TaskResult, error) {
@@ -507,4 +512,5 @@ func (r *Router) CleanupSession(ctx context.Context, sessionID id.ID) {
 var (
 	_ browserapi.Service     = (*Router)(nil)
 	_ browserapi.TaskService = (*Router)(nil)
+	_ browserapi.URLSaver    = (*Router)(nil)
 )

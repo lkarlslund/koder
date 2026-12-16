@@ -61,8 +61,15 @@ var specs = []tool{
 	{tools.BrowserRequest, "Browser request", "Inspect one opaque browser request record.", required(object(`"request_id":{"type":"string"},`+saveToFileProperty), "request_id")},
 	{tools.BrowserResponseBody, "Browser response body", "Read a response body by opaque request ID.", required(object(`"request_id":{"type":"string"},`+saveToFileProperty), "request_id")},
 	{tools.BrowserDownloadsOld, "Browser downloads", "List downloads owned by this chat.", object(saveToFileProperty)},
+	{tools.BrowserSaveURL, "Save URL", "Fetch a file URL with the selected tab's cookies, user agent and page as referer, so signed and logged-in downloads work, and save it to save_to_file or return it as an attachment.", required(object(`"url":{"type":"string"},`+saveToFileProperty), "url")},
 	{tools.BrowserDownload, "Browser download", "Read a completed browser download. Return it as a session attachment unless save_to_file persists it to disk instead.", required(object(`"download_id":{"type":"string"},`+saveToFileProperty), "download_id")},
 }
+
+// maxAttachmentBytes and maxSavedFileBytes bound a file save_url fetches.
+const (
+	maxAttachmentBytes = 25 << 20
+	maxSavedFileBytes  = 512 << 20
+)
 
 const saveToFileProperty = `"save_to_file":{"type":"string","description":"Optional destination file. Omit to return the extracted data to the model; set to persist it to disk instead."}`
 const tabIDProperty = `"tab_id":{"type":"string","description":"Exact opaque page ID returned by browser_tabs list or create; never use a title or URL."}`
@@ -170,6 +177,12 @@ func (t tool) NormalizeArgs(args map[string]string) (map[string]string, error) {
 			}
 		}
 	}
+	if t.id == tools.BrowserSaveURL {
+		parsed, err := url.Parse(out["url"])
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return nil, errors.New("save_url needs an absolute http or https URL")
+		}
+	}
 	if t.id == tools.BrowserUpload {
 		var paths []string
 		if err := json.Unmarshal([]byte(out["paths"]), &paths); err != nil || len(paths) == 0 {
@@ -223,7 +236,7 @@ func (t tool) Call(ctx context.Context, opts tools.Options) (tools.Result, error
 		args = maps.Clone(args)
 		args["start_url"] = start
 	}
-	if t.id == tools.BrowserNavigate || t.id == tools.BrowserTabNew || t.id == tools.BrowserTask {
+	if t.id == tools.BrowserNavigate || t.id == tools.BrowserTabNew || t.id == tools.BrowserTask || t.id == tools.BrowserSaveURL {
 		if args["url"] != "" {
 			args = maps.Clone(args)
 			args["url"], err = permittedBrowserURL(opts.Runtime, args["url"])
@@ -338,6 +351,19 @@ func (t tool) Call(ctx context.Context, opts tools.Options) (tools.Result, error
 		value = map[string]any{"uploaded": len(paths)}
 	case tools.BrowserEvaluate:
 		value, err = service.Evaluate(ctx, chat, args["expression"])
+	case tools.BrowserSaveURL:
+		saver, ok := service.(browserapi.URLSaver)
+		if !ok {
+			return tools.Result{}, errors.New("this browser cannot save URLs")
+		}
+		// A file saved to the workspace may be large; one returned to the
+		// model as an attachment stays within the attachment size.
+		limit := int64(maxAttachmentBytes)
+		if strings.TrimSpace(args["save_to_file"]) != "" {
+			limit = maxSavedFileBytes
+		}
+		binary, saveErr := saver.SaveURL(ctx, chat, args["url"], limit)
+		return binaryResult(opts, t.id.String(), args["save_to_file"], binary, saveErr)
 	case tools.BrowserScreenshot:
 		locator, _ := locatorFromArgs(args, "", false)
 		binary, binaryErr := service.Screenshot(ctx, chat, locator, boolArg(args, "full_page"), args["format"], intArg(args, "quality", 90))
@@ -647,7 +673,7 @@ func requiredArgs(kind tools.ID) []string {
 		return []string{"goal"}
 	case tools.BrowserTabClaim, tools.BrowserTabSelect, tools.BrowserTabClose:
 		return []string{"tab_id"}
-	case tools.BrowserNavigate:
+	case tools.BrowserNavigate, tools.BrowserSaveURL:
 		return []string{"url"}
 	case tools.BrowserFind:
 		return []string{"query"}

@@ -169,6 +169,7 @@ const (
 	ToolKindBrowserResponseBody ToolKind = "browser_response_body"
 	ToolKindBrowserDownloads    ToolKind = "browser_downloads"
 	ToolKindBrowserDownloadsOld ToolKind = "browser_downloads_legacy"
+	ToolKindBrowserSaveURL      ToolKind = "browser_save_url"
 	ToolKindBrowserDownload     ToolKind = "browser_download"
 )
 
@@ -268,7 +269,7 @@ var builtinToolKinds = []ToolKind{
 	ToolKindBrowserDrag, ToolKindBrowserScroll, ToolKindBrowserWait, ToolKindBrowserUpload,
 	ToolKindBrowserEvaluate, ToolKindBrowserScreenshot, ToolKindBrowserImage, ToolKindBrowserPDF,
 	ToolKindBrowserConsole, ToolKindBrowserRequests, ToolKindBrowserRequest, ToolKindBrowserResponseBody,
-	ToolKindBrowserDownloads, ToolKindBrowserDownloadsOld, ToolKindBrowserDownload,
+	ToolKindBrowserDownloads, ToolKindBrowserDownloadsOld, ToolKindBrowserDownload, ToolKindBrowserSaveURL,
 }
 
 func BuiltinToolKinds() []ToolKind {

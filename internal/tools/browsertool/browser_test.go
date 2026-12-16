@@ -126,7 +126,7 @@ func TestBrowserDefinitionsExposeResourceTools(t *testing.T) {
 			t.Errorf("retired browser tool remained visible: %s", legacy)
 		}
 	}
-	for _, action := range []string{"open", "tabs", "switch_tab", "goto", "snapshot", "click", "fill", "select_option", "drag", "upload", "screenshot", "evaluate", "status"} {
+	for _, action := range []string{"open", "tabs", "switch_tab", "goto", "snapshot", "click", "fill", "select_option", "drag", "upload", "screenshot", "evaluate", "save_url", "status"} {
 		if !strings.Contains(names[tools.Browser.String()], `"`+action+`"`) {
 			t.Errorf("browser is missing %q: %s", action, names[tools.Browser.String()])
 		}

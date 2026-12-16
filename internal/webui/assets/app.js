@@ -1172,6 +1172,7 @@
         case 'response_body': return firstValue(args, ['save_to_file']) ? 'Save response body to ' + fileName(firstValue(args, ['save_to_file'])) : 'Read response body';
         case 'downloads': return 'List downloads';
         case 'download': return 'Save download';
+        case 'save_url': return 'Save ' + (firstValue(args, ['save_to_file']) ? fileName(firstValue(args, ['save_to_file'])) : urlLabel(firstValue(args, ['url'])));
         case 'status': return 'Check browser';
         case 'task': return firstValue(args, ['goal']) ? 'Browser task: ' + String(firstValue(args, ['goal'])).replace(/\s+/g, ' ').trim() : 'Browser task';
       }

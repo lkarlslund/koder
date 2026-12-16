@@ -45,6 +45,7 @@ var browserRoutes = []tools.ActionRoute{
 	{Action: "response_body", Tool: tools.BrowserResponseBody},
 	{Action: "downloads", Tool: tools.BrowserDownloadsOld},
 	{Action: "download", Tool: tools.BrowserDownload},
+	{Action: "save_url", Tool: tools.BrowserSaveURL},
 	{Action: "status", Tool: tools.BrowserStatus},
 	{Action: "task", Tool: tools.BrowserTask, Required: []string{"goal", "outcome"}},
 }
@@ -55,6 +56,7 @@ const browserDescription = "Drive a web browser. Start with action=open, which n
 	"Reading: snapshot returns the visible page as compact text; find returns up to 10 matching elements with ready-to-use locator arguments; wait waits for text, a target, a URL, a page change or network idle.\n" +
 	"Interaction: click, fill, type, press, select_option, check, uncheck, hover, drag, scroll and upload find their element by target (accessible name, label or visible text) and return the resulting page state.\n" +
 	"Output: screenshot, image and pdf return an attachment, or write save_to_file. evaluate runs JavaScript; console, requests, request, response_body, downloads and download inspect the tab.\n" +
+	"Files: save_url fetches a file link (url) with the tab's cookies and saves it to save_to_file; use it for downloads instead of fetching from evaluate, which cross-origin and signed links refuse.\n" +
 	"task completes a bounded goal from the selected tab's page (or start_url): outcome=information reads pages outward and returns facts for the goal; outcome=download finds and verifies a file."
 
 // browserParameters is the union of every action's arguments; each action
@@ -62,7 +64,7 @@ const browserDescription = "Drive a web browser. Start with action=open, which n
 var browserParameters = `{"type":"object","properties":{` +
 	`"action":{"type":"string"},` +
 	`"browser":{"type":"string","description":"For open: the browser to open the tab in."},` +
-	`"url":{"type":"string","description":"For open and goto: the page URL. For wait with condition=url: a URL fragment."},` +
+	`"url":{"type":"string","description":"For open and goto: the page URL. For save_url: the file URL. For wait with condition=url: a URL fragment."},` +
 	`"wait_until":{"type":"string","enum":["domcontentloaded","load","networkidle"]},` +
 	`"tab_id":{"type":"string","description":"Exact opaque tab ID from tabs or open; never a title or URL."},` +
 	`"query":{"type":"string","description":"For find: text to look for."},` +

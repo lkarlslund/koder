@@ -21,7 +21,7 @@ runtime resource:
 | `tasks` | `list`, `create`, `update`, `next`, `archive`, `restore`, `delete` |
 | `chats` | `list`, `start`, `send`, `cancel`, `archive`, `restore`, `rename`, `cleanup` |
 | `exec_session` | `list`, `status`, `wait`, `send_input`, `resize`, `terminate`, `cleanup` |
-| `browser` | `open`, `tabs`, `switch_tab`, `claim_tab`, `close_tab`, `goto`, `back`, `forward`, `reload`, `snapshot`, `find`, `wait`, `click`, `fill`, `type`, `press`, `select_option`, `check`, `uncheck`, `hover`, `drag`, `scroll`, `upload`, `evaluate`, `console`, `screenshot`, `image`, `pdf`, `requests`, `request`, `response_body`, `downloads`, `download`, `status`, `task` |
+| `browser` | `open`, `tabs`, `switch_tab`, `claim_tab`, `close_tab`, `goto`, `back`, `forward`, `reload`, `snapshot`, `find`, `wait`, `click`, `fill`, `type`, `press`, `select_option`, `check`, `uncheck`, `hover`, `drag`, `scroll`, `upload`, `evaluate`, `console`, `screenshot`, `image`, `pdf`, `requests`, `request`, `response_body`, `downloads`, `download`, `save_url`, `status`, `task` |
 | `present` | `content`, `media`, `file` |
 | `cron` | `create`, `list`, `delete` |
 | `phone_photos` | `search`, `thumbnails`, `view`, `transfer` |

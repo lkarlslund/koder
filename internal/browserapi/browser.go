@@ -221,3 +221,9 @@ type EngineService interface {
 	NewTabIn(ctx context.Context, chat Chat, engine, url string) (Tab, error)
 	EnabledEngines() []string
 }
+
+// URLSaver fetches a URL the way the chat's selected tab would, with its
+// cookies, user agent and page as referer, up to limit bytes.
+type URLSaver interface {
+	SaveURL(ctx context.Context, chat Chat, url string, limit int64) (Binary, error)
+}
