@@ -172,6 +172,12 @@
                   <time class="turn-timestamp" :datetime="itemTimestamp(item)" x-text="formatItemTime(item)"></time>
                 </div>
               </div>
+              <template x-if="item.content?.reasoning?.text">
+                <details class="thinking-line" :class="{'thinking-live': thinkingStreaming(item)}" :open="thinkingOpen(item)" @toggle="setThinkingOpen(item, $event.target.open)">
+                  <summary :title="thinkingOpen(item) ? 'Hide thinking' : 'Show thinking'"><svg class="thinking-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><!-- Lucide "brain" icon, ISC license --><path d="M12 18V5"/><path d="M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4"/><path d="M17.707 6.294A3 3 0 1 0 12 5a3 3 0 1 0-5.707 1.294"/><path d="M17.996 5.125a4 4 0 0 1 2.526 5.77"/><path d="M18 18a4 4 0 0 0 2-7.465"/><path d="M19.967 17.482a4 4 0 1 1-7.967.517 4 4 0 1 1-7.967-.517"/><path d="M6 18a4 4 0 0 1-2-7.465"/><path d="M6.004 5.125a4 4 0 0 0-2.526 5.77"/></svg><span class="thinking-label" x-text="thinkingLineLabel(item)"></span><span class="spinner-grow thinking-spinner" x-show="thinkingStreaming(item)" aria-hidden="true"></span></summary>
+                  <pre class="thinking-text" x-effect="thinkingFollow($el, item)" x-text="reasoningDisplayText(item)"></pre>
+                </details>
+              </template>
               <div class="markdown-body" x-effect="renderTimelineMarkdownElement($el, item, item.content?.text || '', itemMarkdownOptions(item))"></div>
               <template x-for="tool in item.content?.tools || []" :key="tool.tool_call_id">
                 <div class="tool">
@@ -282,6 +288,10 @@
           </template>
         </section>
       </template>
+      <div class="model-wait-line" x-reveal="modelWaitVisible()" role="status" data-model-wait style="display: none;">
+        <svg class="thinking-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><!-- Lucide "brain" icon, ISC license --><path d="M12 18V5"/><path d="M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4"/><path d="M17.707 6.294A3 3 0 1 0 12 5a3 3 0 1 0-5.707 1.294"/><path d="M17.996 5.125a4 4 0 0 1 2.526 5.77"/><path d="M18 18a4 4 0 0 0 2-7.465"/><path d="M19.967 17.482a4 4 0 1 1-7.967.517 4 4 0 1 1-7.967-.517"/><path d="M6 18a4 4 0 0 1-2-7.465"/><path d="M6.004 5.125a4 4 0 0 0-2.526 5.77"/></svg><span class="model-wait-label" x-text="modelWaitLabel()"></span>
+        <span class="model-wait-bar" x-show="modelWaitPercent() !== null"><span class="model-wait-fill" :style="'width: ' + (modelWaitPercent() || 0) + '%'"></span></span>
+      </div>
     </main>
 
     <div class="sidebar-resizer" x-show="sessionLoadedMode()" :class="{'resizing': resizingSidebar}" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" @pointerdown="startSidebarResize($event)"></div>

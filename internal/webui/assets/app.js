@@ -1528,7 +1528,7 @@ function timeoutLabel(value) {
 		voicePresence: {occupied: false, owned_by_browser: false, device_kind: '', started_at: ''}, voicePresenceTimer: null, newChatMenuOpen: false, newChatMenuPosition: {top: '0px', right: '0px'},
 		worktreeManager: {open: false, busy: false, error: '', items: []},
 		chatCreator: {open: false, loading: false, busy: false, error: '', backends: [], draft: {isolation: '', title: 'Chat', backend: 'koder', workflow_role: 'orchestrator', interaction_mode: 'text', provider_id: '', model_id: '', permission_profile: '', milestone_key: '', task_ref: '', tool_states: {}}},
-        theme: readPreference('theme', 'auto'), sidebarRatio: Number(readPreference('sidebarRatio', '0.22')), resizingSidebar: false, mobileSidebarOpen: false, sidebarSwipe: null, topbarMenuOpen: false, restoreChatAttempted: false, composerInitialFocusDone: false, transcriptStickToBottom: true, transcriptProgrammaticScroll: false, transcriptScrollOperation: 0, transcriptUserScrollActive: false, transcriptUserScrollTimer: null, transcriptLastItemObserver: null, transcriptObservedLastItemID: '', transcriptObservedLastItemElement: null, transcriptObservedLastItemHeight: 0, transcriptEnhancementObserver: null, transcriptEnhancementFrame: 0, transcriptEnhanceTimer: null, transcriptDOMUpdateScheduled: false, transcriptDOMUpdateCallbacks: [], scrollRestoreSeq: 0, timelineLoading: {}, timelineRepairing: {}, expandedMilestones: {}, hiddenMilestoneStatuses: readHiddenMilestoneStatuses(), showArchivedPlanning: readPreference('showArchivedPlanning', 'false') === 'true', hiddenChatStatuses: readHiddenChatStatuses(), ttsSettings: {}, ttsTestText: 'Koder TTS test.', ttsTestBusy: false, ttsAudio: null, execProcessModal: {open: false, processID: ''}, cleanupDialog: {open: false, busy: false, error: '', statuses: {idle: true, completed: true, cancelled: true, error: true}}, interruptArmedChatID: '', dragChatID: '', dragQueueID: '', composerAttachments: [], activeComposerDraftKey: '', preserveComposerDraftDuringSend: false, composerSendMenuOpen: false, composerDefaultSteer: readPreference('composerDefaultSend', 'steer') === 'steer', reasoningViews: {}, restartRequestPending: false, restartAcknowledged: false, restartHardRequested: false, restartAgeTick: Date.now(), restartAgeTimer: null, allowSessionURLSync: false, error: '', toast: '', toastTimer: null,
+        theme: readPreference('theme', 'auto'), sidebarRatio: Number(readPreference('sidebarRatio', '0.22')), resizingSidebar: false, mobileSidebarOpen: false, sidebarSwipe: null, topbarMenuOpen: false, restoreChatAttempted: false, composerInitialFocusDone: false, transcriptStickToBottom: true, transcriptProgrammaticScroll: false, transcriptScrollOperation: 0, transcriptUserScrollActive: false, transcriptUserScrollTimer: null, transcriptLastItemObserver: null, transcriptObservedLastItemID: '', transcriptObservedLastItemElement: null, transcriptObservedLastItemHeight: 0, transcriptEnhancementObserver: null, transcriptEnhancementFrame: 0, transcriptEnhanceTimer: null, transcriptDOMUpdateScheduled: false, transcriptDOMUpdateCallbacks: [], scrollRestoreSeq: 0, timelineLoading: {}, timelineRepairing: {}, expandedMilestones: {}, hiddenMilestoneStatuses: readHiddenMilestoneStatuses(), showArchivedPlanning: readPreference('showArchivedPlanning', 'false') === 'true', hiddenChatStatuses: readHiddenChatStatuses(), ttsSettings: {}, ttsTestText: 'Koder TTS test.', ttsTestBusy: false, ttsAudio: null, execProcessModal: {open: false, processID: ''}, cleanupDialog: {open: false, busy: false, error: '', statuses: {idle: true, completed: true, cancelled: true, error: true}}, interruptArmedChatID: '', dragChatID: '', dragQueueID: '', composerAttachments: [], activeComposerDraftKey: '', preserveComposerDraftDuringSend: false, composerSendMenuOpen: false, composerDefaultSteer: readPreference('composerDefaultSend', 'steer') === 'steer', reasoningViews: {}, thinkingOpenItems: {}, restartRequestPending: false, restartAcknowledged: false, restartHardRequested: false, restartAgeTick: Date.now(), restartAgeTimer: null, allowSessionURLSync: false, error: '', toast: '', toastTimer: null,
         init() {
           markdownImageContext = () => {
             const sessionID = this.currentSessionID();
@@ -3713,6 +3713,49 @@ function timeoutLabel(value) {
           const tokens = explicit > 0 ? explicit : this.estimateTextTokens(reasoning?.text || reasoning?.Text || '');
           const suffix = this.cavemanThinkingSuffix(reasoning);
           return 'thinking (' + tokens + ' tokens)' + suffix;
+        },
+        // thinkingStreaming is true while a step is still thinking: it is
+        // open and has neither answered nor called a tool yet.
+        thinkingStreaming(item) {
+          if (String(item?.sealed_at || item?.SealedAt || '').trim()) return false;
+          return !String(item?.content?.text || '').trim() && !(item?.content?.tools || []).length;
+        },
+        thinkingLineLabel(item) {
+          const reasoning = item?.content?.reasoning || {};
+          const explicit = Number(reasoning.tokens || reasoning.Tokens || 0);
+          // While it streams the count follows the text; after, the model's own count wins.
+          const estimate = this.estimateTextTokens(reasoning.text || reasoning.Text || '');
+          const tokens = this.thinkingStreaming(item) ? Math.max(explicit, estimate) : (explicit > 0 ? explicit : estimate);
+          return (this.thinkingStreaming(item) ? 'Thinking · ' : 'Thought · ') + tokens.toLocaleString() + ' tokens' + this.cavemanThinkingSuffix(reasoning);
+        },
+        thinkingOpen(item) { return !!this.thinkingOpenItems[this.timelineItemID(item)]; },
+        setThinkingOpen(item, open) {
+          const key = this.timelineItemID(item);
+          if (!key || !!this.thinkingOpenItems[key] === !!open) return;
+          const next = {...this.thinkingOpenItems};
+          if (open) next[key] = true; else delete next[key];
+          this.thinkingOpenItems = next;
+        },
+        // thinkingFollow keeps open, streaming thinking scrolled to its newest line.
+        thinkingFollow(el, item) {
+          this.reasoningDisplayText(item);
+          if (!this.thinkingStreaming(item) || !this.thinkingOpen(item)) return;
+          requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; });
+        },
+        // modelWaitVisible shows the wait for the model's first output, with
+        // its prompt preprocessing progress when the provider reports it.
+        modelWaitVisible() {
+          const snapshot = this.activeSnapshot();
+          if (!(snapshot.Active || snapshot.active) || this.activeRetry()) return false;
+          return String(snapshot.Status || snapshot.status || '') === 'waiting_llm';
+        },
+        modelWaitLabel() {
+          const text = String(this.activeSnapshot().StatusText || this.activeSnapshot().status_text || '').trim();
+          return text && text !== 'waiting_llm' ? text : 'Waiting for the model';
+        },
+        modelWaitPercent() {
+          const match = /(\d{1,3})%/.exec(this.modelWaitLabel());
+          return match ? Math.min(100, Number(match[1])) : null;
         },
         hasCavemanReasoning(reasoning) {
           return String(reasoning?.caveman || reasoning?.Caveman || '').trim().length > 0;

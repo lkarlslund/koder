@@ -317,6 +317,24 @@
     .tool-line { display: flex; align-items: center; gap: .45rem; min-width: 0; max-width: 100%; width: fit-content; margin-left: -.4rem; padding: .12rem .4rem; border-radius: .3rem; color: var(--bs-secondary-color); font-size: .9rem; line-height: 1.4; cursor: pointer; }
     .tool-line:hover, .tool-line:focus-visible { background: var(--bs-tertiary-bg); color: var(--bs-body-color); outline: none; }
     .tool-line:focus-visible { box-shadow: 0 0 0 2px rgba(var(--bs-primary-rgb), .45); }
+    /* A step's thinking: a brain and its token count, opening to the text. */
+    .thinking-line { margin: 0 0 .25rem; }
+    .thinking-line > summary { display: inline-flex; align-items: center; gap: .45rem; max-width: 100%; margin-left: -.4rem; padding: .12rem .4rem; border-radius: .3rem; color: var(--bs-secondary-color); font-size: .9rem; line-height: 1.4; cursor: pointer; list-style: none; }
+    .thinking-line > summary::-webkit-details-marker { display: none; }
+    .thinking-line > summary:hover, .thinking-line > summary:focus-visible { background: var(--bs-tertiary-bg); color: var(--bs-body-color); outline: none; }
+    .thinking-line > summary:focus-visible { box-shadow: 0 0 0 2px rgba(var(--bs-primary-rgb), .45); }
+    .thinking-icon { flex: 0 0 auto; width: 1.2em; height: 1.2em; stroke-width: 1.75; }
+    .thinking-live .thinking-icon { color: var(--bs-primary); }
+    .thinking-spinner { flex: 0 0 auto; width: .5rem; height: .5rem; color: var(--bs-primary); }
+    .thinking-text { max-height: 20rem; overflow: auto; margin: .25rem 0 .5rem; padding: .5rem .65rem; border-left: 2px solid var(--bs-border-color); background: var(--bs-tertiary-bg); border-radius: 0 .3rem .3rem 0; color: var(--bs-secondary-color); font-family: inherit; font-size: .875rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+    /* The wait for the model's first output, with prompt preprocessing progress. */
+    .model-wait-line { display: flex; align-items: center; gap: .5rem; min-width: 0; margin: -.75rem 0 1rem; color: var(--bs-secondary-color); font-size: .9rem; }
+    .model-wait-line .thinking-icon { color: var(--bs-primary); animation: model-wait-pulse 1.6s ease-in-out infinite; }
+    .model-wait-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .model-wait-bar { flex: 0 1 10rem; min-width: 3rem; height: .3rem; border-radius: .15rem; background: var(--bs-tertiary-bg); overflow: hidden; }
+    .model-wait-fill { display: block; height: 100%; background: var(--bs-primary); transition: width .3s ease; }
+    @keyframes model-wait-pulse { 50% { opacity: .35; } }
+    @media (prefers-reduced-motion: reduce) { .model-wait-line .thinking-icon { animation: none; } }
     .tool-line-icon, .tool-line-detail, .tool-line .badge, .tool-line .tool-cancel-button { flex: 0 0 auto; }
     .tool-line-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tool-line-detail { font-family: var(--bs-font-monospace); font-size: .78rem; }

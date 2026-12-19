@@ -13,8 +13,9 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// The steps of one agent turn share a single agent header. Thinking, timing
-// and the rollback and fork actions are in a popup opened from that header.
+// The steps of one agent turn share a single agent header. Each step's
+// thinking shows as a one-line brain and token count; timing and the
+// rollback and fork actions are in a popup opened from that header.
 func TestAgentTurnStepsShareOneHeaderWithDetailsPopup(t *testing.T) {
 	chromium := chromiumForTest(t)
 	ctrl, _, _ := newTestControllerAndEngine(t, t.TempDir())
@@ -62,6 +63,7 @@ func TestAgentTurnStepsShareOneHeaderWithDetailsPopup(t *testing.T) {
 
 	var got struct {
 		Headers, ThinkingInTranscript, PerfInTranscript int
+		ThinkingLines                                   []string
 		Gaps                                            []float64
 		Steps                                           []string
 		Thinking                                        []string
@@ -81,11 +83,19 @@ func TestAgentTurnStepsShareOneHeaderWithDetailsPopup(t *testing.T) {
 			const visible = el => !!el && !!el.offsetParent;
 			const tick = () => new Promise(r => setTimeout(r, 80));
 			const transcript = document.querySelector('.transcript');
-			const lines = [...transcript.querySelectorAll('.tool-line')].filter(visible);
-			const gaps = lines.slice(1).map((line, i) => line.getBoundingClientRect().top - lines[i].getBoundingClientRect().bottom);
+			// A step's rows are its thinking line and its tool lines; they sit tight.
+			const lines = [...transcript.querySelectorAll('.tool-line, .thinking-line > summary')].filter(visible);
+			// A step's answer text may sit between two rows; that is content, not a gap.
+			const texts = [...transcript.querySelectorAll('.markdown-body')].filter(el => visible(el) && el.textContent.trim()).map(el => el.getBoundingClientRect());
+			const gaps = [];
+			lines.slice(1).forEach((line, i) => {
+				const top = lines[i].getBoundingClientRect().bottom, bottom = line.getBoundingClientRect().top;
+				if (!texts.some(r => r.top >= top - 1 && r.bottom <= bottom + 1)) gaps.push(bottom - top);
+			});
 			const result = {
 				Headers: [...transcript.querySelectorAll('.assistant-header')].filter(visible).length,
 				ThinkingInTranscript: [...transcript.querySelectorAll('.assistant-reasoning')].filter(visible).length,
+				ThinkingLines: [...transcript.querySelectorAll('.thinking-line > summary')].filter(visible).map(el => el.textContent.trim()),
 				PerfInTranscript: [...transcript.querySelectorAll('.turn-performance')].filter(visible).length,
 				Gaps: gaps,
 			};
@@ -110,7 +120,10 @@ func TestAgentTurnStepsShareOneHeaderWithDetailsPopup(t *testing.T) {
 		t.Errorf("visible agent headers = %d, want one per turn (2)", got.Headers)
 	}
 	if got.ThinkingInTranscript != 0 || got.PerfInTranscript != 0 {
-		t.Errorf("transcript shows %d thinking and %d timing labels, want none", got.ThinkingInTranscript, got.PerfInTranscript)
+		t.Errorf("transcript shows %d full thinking blocks and %d timing labels, want none", got.ThinkingInTranscript, got.PerfInTranscript)
+	}
+	if strings.Join(got.ThinkingLines, ",") != "Thought · 60 tokens,Thought · 28 tokens,Thought · 35 tokens,Thought · 68 tokens" {
+		t.Errorf("transcript thinking lines = %q", got.ThinkingLines)
 	}
 	for i, gap := range got.Gaps {
 		if gap > 12 {
