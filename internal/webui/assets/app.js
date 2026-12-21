@@ -1235,6 +1235,11 @@
         case 'lint': return path ? 'Check ' + fileName(path) : 'Check code';
         case 'web_fetch': return 'Fetch ' + urlLabel(firstValue(data, ['url', 'URL']) || firstValue(args, ['url']));
         case 'web_search': return description || 'Search web for ' + quoted(firstValue(data, ['query', 'Query']) || firstValue(args, ['query']));
+        case 'tool_search': {
+          const query = String(firstValue(args, ['query']) || '').trim();
+          if (query.startsWith('select:')) return 'Load tool ' + query.slice(7).split(',').map(name => name.trim()).filter(Boolean).join(', ');
+          return 'Find tools for ' + quoted(query);
+        }
         case 'view_image': return path ? 'View ' + fileName(path) : 'View image';
         case 'view_pdf': {
           const page = firstValue(args, ['page', 'pages']);
@@ -7606,6 +7611,7 @@ function timeoutLabel(value) {
 		  if (kind === 'models') badges.push(...this.modelCapabilityBadges(item));
           if (kind === 'models' && item.backing_detected === false) badges.push('source missing');
           if (kind === 'models') badges.push(...this.modelUsageBadges(item.provider_id, item.model_id).filter(label => label !== 'default'));
+          if (kind === 'mcp') badges.push(item.always_load ? 'tools always loaded' : 'tools on demand');
           if (item.disabled) badges.push('disabled');
           return badges.filter(Boolean);
         },
@@ -7997,7 +8003,7 @@ function timeoutLabel(value) {
         },
         mcpRows() { return this.settings?.mcp_servers || []; },
         addMCPServer() {
-          this.mcpDraft = {original_id: '', id: '', name: '', url: '', headers: {}, disabled: false, startup_timeout: '', request_timeout: '', disable_standalone_sse: false, bearer_token: '', bearer_token_env: ''};
+          this.mcpDraft = {original_id: '', id: '', name: '', url: '', headers: {}, disabled: false, startup_timeout: '', request_timeout: '', disable_standalone_sse: false, bearer_token: '', bearer_token_env: '', always_load: false};
           this.mcpHeadersText = '{}'; this.mcpStatus = ''; this.mcpStatusKind = 'secondary'; this.showMCPEditor = true;
         },
         editMCPServer(id) {

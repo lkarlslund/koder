@@ -212,7 +212,7 @@ func TestMCPDraftTestAndImmediateSave(t *testing.T) {
 	}
 	activateTestSession(t, ctrl, projectRoot)
 	t.Cleanup(func() { _ = ctrl.ShutdownWithCancelReason(context.Background(), chat.CancelReasonShutdownInterrupt) })
-	draft := MCPServerDraft{ID: "docs", Name: "Docs", URL: httpServer.URL, StartupTimeout: "2s", RequestTimeout: "3s"}
+	draft := MCPServerDraft{ID: "docs", Name: "Docs", URL: httpServer.URL, StartupTimeout: "2s", RequestTimeout: "3s", AlwaysLoad: true}
 	probe, err := ctrl.TestMCPServer(context.Background(), draft)
 	if err != nil {
 		t.Fatalf("test MCP draft: %v", err)
@@ -232,7 +232,7 @@ func TestMCPDraftTestAndImmediateSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(prefs.MCPServers) != 1 || prefs.MCPServers[0].ID != "docs" || len(prefs.MCPRuntime) != 1 || prefs.MCPRuntime[0].Status != string(mcp.ServerStatusConnected) {
+	if len(prefs.MCPServers) != 1 || prefs.MCPServers[0].ID != "docs" || !prefs.MCPServers[0].AlwaysLoad || len(prefs.MCPRuntime) != 1 || prefs.MCPRuntime[0].Status != string(mcp.ServerStatusConnected) {
 		t.Fatalf("MCP save was not immediately persisted and connected: %#v %#v", prefs.MCPServers, prefs.MCPRuntime)
 	}
 	if err := ctrl.SetMCPServerEnabled(context.Background(), "docs", false); err != nil {
@@ -242,7 +242,7 @@ func TestMCPDraftTestAndImmediateSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !prefs.MCPServers[0].Disabled || prefs.MCPRuntime[0].Status != string(mcp.ServerStatusDisabled) {
+	if !prefs.MCPServers[0].Disabled || !prefs.MCPServers[0].AlwaysLoad || prefs.MCPRuntime[0].Status != string(mcp.ServerStatusDisabled) {
 		t.Fatalf("disabled MCP state = %#v %#v", prefs.MCPServers, prefs.MCPRuntime)
 	}
 	if err := ctrl.DeleteMCPServer(context.Background(), "docs"); err != nil {

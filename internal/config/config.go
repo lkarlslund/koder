@@ -290,6 +290,10 @@ type MCPServer struct {
 	DisableStandaloneSSE bool              `toml:"disable_standalone_sse"`
 	BearerToken          string            `toml:"bearer_token"`
 	BearerTokenEnv       string            `toml:"bearer_token_env"`
+	// AlwaysLoad sends this server's tool schemas with every model request.
+	// Otherwise the model sees only their names and loads a schema with
+	// tool_search when it needs one.
+	AlwaysLoad bool `toml:"always_load"`
 }
 
 type PermissionRules = permissionprofile.Rules

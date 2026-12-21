@@ -446,6 +446,75 @@ func (m *Manager) ToolDefinitionsWithReserved(reserved []provider.ToolDefinition
 	return out
 }
 
+// LoadedToolDefinitions returns the definitions of the MCP tools whose server
+// loads its tool schemas up front. The other tools are deferred: see
+// DeferredTools.
+func (m *Manager) LoadedToolDefinitions(reserved []provider.ToolDefinition) []provider.ToolDefinition {
+	var out []provider.ToolDefinition
+	for _, tool := range m.exposedTools(reserved) {
+		if tool.deferred {
+			continue
+		}
+		out = append(out, provider.ToolDefinition{
+			Type: "function",
+			Function: provider.FunctionDefinition{
+				Name:        tool.name,
+				Description: tool.desc.Description,
+				Parameters:  normalizeSchema(tool.desc.InputSchema),
+			},
+		})
+	}
+	return out
+}
+
+// DeferredTools returns the MCP tools whose schemas are left out of model
+// requests, under the names the model calls them by.
+func (m *Manager) DeferredTools(reserved []provider.ToolDefinition) []tools.DeferredTool {
+	var out []tools.DeferredTool
+	for _, tool := range m.exposedTools(reserved) {
+		if !tool.deferred {
+			continue
+		}
+		out = append(out, tools.DeferredTool{
+			Name:        tool.name,
+			Server:      tool.desc.ServerID,
+			ServerName:  tool.desc.ServerName,
+			Description: tool.desc.Description,
+			Parameters:  normalizeSchema(tool.desc.InputSchema),
+		})
+	}
+	return out
+}
+
+type exposedTool struct {
+	desc     ToolDescriptor
+	name     string
+	deferred bool
+}
+
+func (m *Manager) exposedTools(reserved []provider.ToolDefinition) []exposedTool {
+	if m == nil {
+		return nil
+	}
+	descriptors := m.ListTools()
+	m.mu.RLock()
+	alwaysLoad := make(map[string]bool, len(m.state))
+	for id, state := range m.state {
+		alwaysLoad[id] = state.config.AlwaysLoad
+	}
+	m.mu.RUnlock()
+	nameMap := buildToolNameMap(descriptors, reservedToolNames(reserved))
+	out := make([]exposedTool, 0, len(descriptors))
+	for _, desc := range descriptors {
+		name := nameMap[toolKey(desc.ServerID, desc.Name)]
+		if name == "" {
+			continue
+		}
+		out = append(out, exposedTool{desc: desc, name: name, deferred: !alwaysLoad[desc.ServerID]})
+	}
+	return out
+}
+
 func (m *Manager) ResolveToolName(name string, reserved []provider.ToolDefinition) (serverID, toolName string, ok bool) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -769,7 +838,9 @@ func ToolName(serverID, toolName string) string {
 }
 
 func reservedToolNames(defs []provider.ToolDefinition) map[string]struct{} {
-	reserved := make(map[string]struct{}, len(defs))
+	// The deferred-tool bridge is always reserved, even in requests that do
+	// not carry it, so an MCP tool keeps one name.
+	reserved := map[string]struct{}{tools.ToolCallName: {}, tools.ToolSearch.String(): {}}
 	for _, def := range defs {
 		name := strings.TrimSpace(def.Function.Name)
 		if name == "" {

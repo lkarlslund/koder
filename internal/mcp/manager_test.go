@@ -1019,3 +1019,45 @@ func TestToolDefinitionsStableAcrossDiscoveryOrder(t *testing.T) {
 		t.Fatalf("expected stable name resolution, got A=(%v,%q,%q) B=(%v,%q,%q)", okA, serverA, toolA, okB, serverB, toolB)
 	}
 }
+
+func TestToolsAreDeferredUnlessTheirServerAlwaysLoads(t *testing.T) {
+	manager := &Manager{
+		state: map[string]*serverState{
+			"exchange": {tools: []ToolDescriptor{
+				{ServerID: "exchange", ServerName: "Exchange", Name: "exchange_send", Description: "Send a message.", InputSchema: map[string]any{"type": "object"}},
+			}},
+			"docs": {config: config.MCPServer{AlwaysLoad: true}, tools: []ToolDescriptor{
+				{ServerID: "docs", Name: "lookup", InputSchema: map[string]any{"type": "object"}},
+			}},
+			"odd": {tools: []ToolDescriptor{
+				{ServerID: "odd", Name: "tool_call", InputSchema: map[string]any{"type": "object"}},
+			}},
+		},
+	}
+	var loaded []string
+	for _, definition := range manager.LoadedToolDefinitions(nil) {
+		loaded = append(loaded, definition.Function.Name)
+	}
+	if !slices.Equal(loaded, []string{"lookup"}) {
+		t.Fatalf("loaded = %v, want only the always-loaded server's tool", loaded)
+	}
+	deferred := manager.DeferredTools(nil)
+	if len(deferred) != 2 {
+		t.Fatalf("deferred = %#v, want two tools", deferred)
+	}
+	send := deferred[0]
+	if send.Name != "exchange_send" || send.Server != "exchange" || send.ServerName != "Exchange" || send.Description != "Send a message." || !strings.Contains(string(send.Parameters), `"object"`) {
+		t.Fatalf("deferred send = %#v", send)
+	}
+	// An MCP tool may not take the bridge's name.
+	if deferred[1].Name == tools.ToolCallName {
+		t.Fatalf("an MCP tool was exposed as %s", tools.ToolCallName)
+	}
+	if server, tool, ok := manager.ResolveToolName(deferred[1].Name, nil); !ok || server != "odd" || tool != "tool_call" {
+		t.Fatalf("resolve %s = %s/%s %v", deferred[1].Name, server, tool, ok)
+	}
+	var nilManager *Manager
+	if nilManager.DeferredTools(nil) != nil || nilManager.LoadedToolDefinitions(nil) != nil {
+		t.Fatal("a nil manager should list no tools")
+	}
+}

@@ -2200,7 +2200,7 @@ func TestPreviewNextRequestKeepsStableMCPToolOrder(t *testing.T) {
 	defer httpServer.Close()
 
 	manager, err := mcp.NewManager(map[string]config.MCPServer{
-		"docs": {URL: httpServer.URL},
+		"docs": {URL: httpServer.URL, AlwaysLoad: true},
 	})
 	if err != nil {
 		t.Fatal(err)

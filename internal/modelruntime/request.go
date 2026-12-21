@@ -180,6 +180,9 @@ func (r *Runtime) parseProviderToolCall(item provider.ToolCall) (tools.Request, 
 		if r.tools != nil {
 			localDefs = tools.Definitions(r.tools.Runtime(domain.Session{}, domain.Chat{}))
 		}
+		if name == tools.ToolCallName {
+			return r.parseDeferredToolCall(item, localDefs)
+		}
 		serverID, toolName, ok = r.mcp.ResolveToolName(name, localDefs)
 	}
 	if !ok {
@@ -193,15 +196,72 @@ func (r *Runtime) parseProviderToolCall(item provider.ToolCall) (tools.Request, 
 	if err := json.Unmarshal([]byte(rawArgs), &parsed); err != nil {
 		return tools.Request{}, fmt.Errorf("decode mcp tool arguments for %s: %w", name, err)
 	}
-	req := tools.Request{
-		Tool:       domain.ToolKindMCP,
-		ToolCallID: strings.TrimSpace(item.ID),
-		Args: map[string]string{
-			"server":        serverID,
-			"tool":          toolName,
-			"arguments_raw": rawArgs,
-		},
+	return mcpRequest(strings.TrimSpace(item.ID), name, map[string]string{
+		"server":        serverID,
+		"tool":          toolName,
+		"arguments_raw": rawArgs,
+	})
+}
+
+// parseDeferredToolCall turns a tool_call bridge call into the MCP call it
+// names, so permissions, approvals, results and history treat it as that call.
+func (r *Runtime) parseDeferredToolCall(item provider.ToolCall, localDefs []provider.ToolDefinition) (tools.Request, error) {
+	callID := strings.TrimSpace(item.ID)
+	var bridge struct {
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
 	}
+	raw := strings.TrimSpace(item.Function.Arguments)
+	if raw == "" {
+		raw = "{}"
+	}
+	decodeErr := json.Unmarshal([]byte(raw), &bridge)
+	target := strings.TrimSpace(bridge.Name)
+	arguments := bridgeArguments(bridge.Arguments)
+	args := map[string]string{"tool": target, "arguments_raw": arguments, "via": tools.ToolCallVia}
+	failed := func(err error) (tools.Request, error) {
+		return tools.Request{}, tools.ProviderCallError{Request: tools.Request{Tool: domain.ToolKindMCP, ToolCallID: callID, Args: args}, Err: err}
+	}
+	if decodeErr != nil {
+		return failed(fmt.Errorf("%s arguments must be a JSON object with name and arguments: %w", tools.ToolCallName, decodeErr))
+	}
+	if target == "" {
+		return failed(fmt.Errorf("%s needs the name of a deferred tool", tools.ToolCallName))
+	}
+	if !json.Valid([]byte(arguments)) || !strings.HasPrefix(arguments, "{") {
+		return failed(fmt.Errorf("arguments for %s must be a JSON object", target))
+	}
+	serverID, toolName, ok := r.mcp.ResolveToolName(target, localDefs)
+	if !ok {
+		if _, builtin := tools.Lookup(tools.ID(target)); builtin {
+			return failed(fmt.Errorf("%s is not a deferred tool; call it directly", target))
+		}
+		return failed(fmt.Errorf("no deferred tool is named %s; find it with %s", target, tools.ToolSearch))
+	}
+	args["server"], args["tool"] = serverID, toolName
+	return mcpRequest(callID, target, args)
+}
+
+// bridgeArguments returns tool_call's arguments as a JSON object text. Some
+// models send the object as a JSON string, so a string is unwrapped.
+func bridgeArguments(raw json.RawMessage) string {
+	text := strings.TrimSpace(string(raw))
+	if text == "" || text == "null" {
+		return "{}"
+	}
+	var inner string
+	if json.Unmarshal(raw, &inner) == nil {
+		inner = strings.TrimSpace(inner)
+		if inner == "" {
+			return "{}"
+		}
+		return inner
+	}
+	return text
+}
+
+func mcpRequest(callID, name string, args map[string]string) (tools.Request, error) {
+	req := tools.Request{Tool: domain.ToolKindMCP, ToolCallID: callID, Args: args}
 	if req.ToolCallID == "" {
 		return tools.Request{}, fmt.Errorf("provider MCP tool call for %s missing id", name)
 	}

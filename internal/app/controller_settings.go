@@ -1944,6 +1944,7 @@ func mcpPreferencesFromConfig(src map[string]config.MCPServer) []MCPServerPrefer
 			DisableStandaloneSSE: server.DisableStandaloneSSE,
 			BearerToken:          strings.TrimSpace(server.BearerToken),
 			BearerTokenEnv:       strings.TrimSpace(server.BearerTokenEnv),
+			AlwaysLoad:           server.AlwaysLoad,
 		})
 	}
 	return out
@@ -2154,6 +2155,7 @@ func mcpServerConfigFromDraft(draft MCPServerDraft) (string, config.MCPServer, e
 		DisableStandaloneSSE: draft.DisableStandaloneSSE,
 		BearerToken:          strings.TrimSpace(draft.BearerToken),
 		BearerTokenEnv:       strings.TrimSpace(draft.BearerTokenEnv),
+		AlwaysLoad:           draft.AlwaysLoad,
 	}
 	if err := mcp.ValidateServerConfig(id, server); err != nil {
 		return "", config.MCPServer{}, err
@@ -2213,6 +2215,9 @@ func hideToolDefault(kind tools.ID) bool {
 	}
 	switch kind {
 	case tools.MilestonePlan, tools.MilestoneWrite, tools.TaskAddItems, tools.TaskUpdateItem:
+		return true
+	case tools.ToolSearch:
+		// Offered with the deferred MCP tools, so it follows the MCP switch.
 		return true
 	default:
 		return false
@@ -2887,6 +2892,7 @@ func applyMCPPreferences(cfg *config.Config, prefs []MCPServerPreference) error 
 			DisableStandaloneSSE: item.DisableStandaloneSSE,
 			BearerToken:          strings.TrimSpace(item.BearerToken),
 			BearerTokenEnv:       strings.TrimSpace(item.BearerTokenEnv),
+			AlwaysLoad:           item.AlwaysLoad,
 		}
 	}
 	cfg.MCPServers = next

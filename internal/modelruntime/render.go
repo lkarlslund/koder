@@ -335,12 +335,26 @@ func (r *Runtime) providerToolCall(scope *renderScope, req tools.Request) provid
 	serverID := strings.TrimSpace(req.Args["server"])
 	toolName := strings.TrimSpace(req.Args["tool"])
 	exposedName, ok := r.mcp.ExposedToolName(serverID, toolName, r.localDefinitions(scope))
-	if !ok {
-		return tools.ToolCall(req)
-	}
 	rawArgs := strings.TrimSpace(req.Args["arguments_raw"])
 	if rawArgs == "" {
 		rawArgs = "{}"
+	}
+	if req.Args["via"] == tools.ToolCallVia {
+		// Replay the call as the model made it, through tool_call.
+		if !ok {
+			exposedName = toolName
+		}
+		if !json.Valid([]byte(rawArgs)) {
+			rawArgs = "{}"
+		}
+		bridge, _ := json.Marshal(struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		}{exposedName, json.RawMessage(rawArgs)})
+		return provider.ToolCall{ID: req.ToolCallID, Type: "function", Function: provider.FunctionCall{Name: tools.ToolCallName, Arguments: string(bridge)}}
+	}
+	if !ok {
+		return tools.ToolCall(req)
 	}
 	return provider.ToolCall{
 		ID:   req.ToolCallID,

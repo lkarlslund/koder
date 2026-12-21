@@ -517,6 +517,7 @@ type MCPServerPreference struct {
 	DisableStandaloneSSE bool              `json:"disable_standalone_sse"`
 	BearerToken          string            `json:"bearer_token"`
 	BearerTokenEnv       string            `json:"bearer_token_env"`
+	AlwaysLoad           bool              `json:"always_load"`
 }
 
 // MCPServerDraft is the editable MCP server shape used by test and save RPCs.
@@ -532,6 +533,7 @@ type MCPServerDraft struct {
 	DisableStandaloneSSE bool              `json:"disable_standalone_sse"`
 	BearerToken          string            `json:"bearer_token"`
 	BearerTokenEnv       string            `json:"bearer_token_env"`
+	AlwaysLoad           bool              `json:"always_load"`
 }
 
 // MCPRuntimeState is read-only process state from the MCP manager.

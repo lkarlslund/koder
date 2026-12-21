@@ -39,11 +39,15 @@ func (tool) NormalizeArgs(args map[string]string) (map[string]string, error) {
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		return nil, fmt.Errorf("mcp tool arguments must be a JSON object: %w", err)
 	}
-	return map[string]string{
+	out := map[string]string{
 		"server":        serverID,
 		"tool":          toolName,
 		"arguments_raw": raw,
-	}, nil
+	}
+	if strings.TrimSpace(args["via"]) == tools.ToolCallVia {
+		out["via"] = tools.ToolCallVia
+	}
+	return out, nil
 }
 
 func (tool) Preview(req tools.Request) string {

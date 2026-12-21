@@ -33,6 +33,7 @@ import (
 	"github.com/lkarlslund/koder/internal/tools/crontool"
 	"github.com/lkarlslund/koder/internal/tools/phonetool"
 	"github.com/lkarlslund/koder/internal/tools/sessiontool"
+	"github.com/lkarlslund/koder/internal/tools/toolsearchtool"
 	"github.com/lkarlslund/koder/internal/websearch"
 )
 
@@ -286,7 +287,10 @@ func (r *Runtime) Definitions(session domain.Session, chat domain.Chat) []provid
 		return defs
 	}
 	if r.toolEnabled(session, domain.ToolKindMCP) && chatrole.AllowsTool(chat.WorkflowRole, domain.ToolKindMCP) {
-		defs = append(defs, r.mcp.ToolDefinitionsWithReserved(defs)...)
+		local := defs
+		deferred := r.mcp.DeferredTools(local)
+		defs = append(slices.Clip(local), r.mcp.LoadedToolDefinitions(local)...)
+		defs = append(defs, toolsearchtool.Definitions(deferred)...)
 	}
 	return defs
 }

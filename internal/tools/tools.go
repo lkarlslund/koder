@@ -287,6 +287,32 @@ type MCPExecutor interface {
 	ExecuteTool(context.Context, string, string, map[string]any) (Result, error)
 }
 
+// ToolCallName is the model-facing tool that runs a deferred MCP tool by
+// name. It is not a registered tool: a call to it is parsed into an MCP
+// request, so permissions, approvals and history treat it as that MCP call.
+const ToolCallName = "tool_call"
+
+// ToolCallVia marks an MCP request the model made through ToolCallName, so
+// the call is replayed to the model in the shape it was made.
+const ToolCallVia = "tool_call"
+
+// DeferredTool is an MCP tool whose schema is left out of model requests.
+// The model finds it with tool_search and runs it with tool_call.
+type DeferredTool struct {
+	// Name is the model-facing name tool_call takes.
+	Name        string
+	Server      string
+	ServerName  string
+	Description string
+	Parameters  json.RawMessage
+}
+
+// DeferredToolCatalog lists the deferred MCP tools. reserved are the tool
+// definitions MCP tool names must not collide with.
+type DeferredToolCatalog interface {
+	DeferredTools(reserved []provider.ToolDefinition) []DeferredTool
+}
+
 type FileTracker interface {
 	TouchFile(context.Context, string, string)
 }

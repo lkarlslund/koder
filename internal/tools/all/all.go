@@ -24,6 +24,7 @@ import (
 	_ "github.com/lkarlslund/koder/internal/tools/skilltool"
 	_ "github.com/lkarlslund/koder/internal/tools/taskstool"
 	_ "github.com/lkarlslund/koder/internal/tools/tasktool"
+	_ "github.com/lkarlslund/koder/internal/tools/toolsearchtool"
 	_ "github.com/lkarlslund/koder/internal/tools/viewimagetool"
 	_ "github.com/lkarlslund/koder/internal/tools/viewpdftool"
 	_ "github.com/lkarlslund/koder/internal/tools/webfetchtool"

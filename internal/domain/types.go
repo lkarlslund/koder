@@ -127,6 +127,7 @@ const (
 	ToolKindMemory              ToolKind = "memory"
 	ToolKindCron                ToolKind = "cron"
 	ToolKindMCP                 ToolKind = "mcp"
+	ToolKindToolSearch          ToolKind = "tool_search"
 	ToolKindBrowser             ToolKind = "browser"
 	ToolKindBrowserStatus       ToolKind = "browser_status"
 	ToolKindBrowserTask         ToolKind = "browser_task"
@@ -258,6 +259,7 @@ var builtinToolKinds = []ToolKind{
 	ToolKindMemory,
 	ToolKindCron,
 	ToolKindMCP,
+	ToolKindToolSearch,
 	ToolKindBrowser,
 	ToolKindBrowserStatus, ToolKindBrowserTask, ToolKindBrowserTabs, ToolKindBrowserNavigation, ToolKindBrowserPage,
 	ToolKindBrowserInteract, ToolKindBrowserCapture, ToolKindBrowserNetwork,
