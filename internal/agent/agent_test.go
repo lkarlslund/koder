@@ -5044,51 +5044,172 @@ func TestCheckCompactionSummaryRejectsUnsafeResults(t *testing.T) {
 	}
 }
 
-func TestSummarizeRetriesContextOverflowWithoutOldestHistory(t *testing.T) {
+// TestCompactionSummarizesHistoryLargerThanTheModelInParts covers history
+// that does not fit the compaction model: once found by the server's
+// rejection, once from the configured context window. Each part must fit,
+// carry the previous part's summary, and start on a whole message.
+func TestCompactionSummarizesHistoryLargerThanTheModelInParts(t *testing.T) {
 	t.Parallel()
 
-	var requests [][]provider.Message
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Messages []provider.Message `json:"messages"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Errorf("decode request: %v", err)
-			return
-		}
-		requests = append(requests, body.Messages)
-		if len(requests) == 1 {
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(`{"error":{"code":"context_length_exceeded"}}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"summary"},"finish_reason":"stop"}]}`))
-	}))
-	defer server.Close()
+	// The server's context is 20,000 tokens, and it counts 8 bytes per token
+	// where Koder first guesses 4.
+	const serverLimitBytes = 160_000
+	for _, test := range []struct {
+		name          string
+		contextWindow int
+		wantRejected  bool
+	}{
+		{name: "server rejects the whole history", contextWindow: 200_000, wantRejected: true},
+		{name: "configured window splits up front", contextWindow: 20_000},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 
-	providerCfg := config.Provider{BaseURL: server.URL, Timeout: time.Second}
-	client, err := provider.New("test", providerCfg, nil)
-	if err != nil {
-		t.Fatal(err)
+			var accepted []string
+			var acceptedMessages [][]provider.Message
+			rejected := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					t.Errorf("read request body: %v", err)
+					return
+				}
+				if len(body) > serverLimitBytes {
+					rejected++
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = fmt.Fprintf(w, `{"error":{"code":"context_length_exceeded","message":"prompt of %d tokens exceeds the context of %d tokens"}}`, len(body)/8, serverLimitBytes/8)
+					return
+				}
+				var decoded struct {
+					Messages []provider.Message `json:"messages"`
+				}
+				if err := json.Unmarshal(body, &decoded); err != nil {
+					t.Errorf("decode request: %v", err)
+				}
+				accepted = append(accepted, string(body))
+				acceptedMessages = append(acceptedMessages, decoded.Messages)
+				_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":"part summary %d"}}],"usage":{"prompt_tokens":%d}}`, len(accepted), len(body)/8)
+			}))
+			defer server.Close()
+
+			cfg := testConfig(t)
+			cfg.Providers = map[string]config.Provider{"test": {BaseURL: server.URL + "/v1", Timeout: time.Second}}
+			cfg.Defaults.ProviderID = "test"
+			cfg.Defaults.ModelID = "test-model"
+			cfg.SetModelConfig(config.ModelConfig{ProviderID: "test", ModelID: "test-model", ContextWindow: test.contextWindow})
+			st, err := store.Open(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = st.Close() }()
+			engine := New(cfg, st, nil)
+			session, err := modeltest.CreateSession(context.Background(), st, "test", "test", "test-model", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			chat := defaultChatForSession(t, st, session.ID)
+			appendUserTimelineItem(t, st, chat.ID, "early-history-marker "+strings.Repeat("a", 400))
+			for idx := range 160 {
+				msg := domain.AssistantMessage{Text: fmt.Sprintf("middle history %03d %s", idx, strings.Repeat("b", 3000))}
+				if idx%10 == 0 {
+					msg.Tools = []domain.ToolCall{completedFileReadToolCall(fmt.Sprintf("call_%03d", idx), "middle tool output")}
+				}
+				appendAssistantTimelineItem(t, st, chat.ID, msg)
+			}
+			appendAssistantTimelineItem(t, st, chat.ID, domain.AssistantMessage{Tools: []domain.ToolCall{completedFileReadToolCall("call_tail", "tail tool output")}})
+			appendUserTimelineItem(t, st, chat.ID, "late-tail-marker")
+
+			client, err := provider.New("test", cfg.Providers["test"], nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := compactTestChat(t, engine, session, chat, client, "manual", "", nil); err != nil {
+				t.Fatal(err)
+			}
+
+			if (rejected > 0) != test.wantRejected {
+				t.Fatalf("rejected requests = %d, want rejections: %v", rejected, test.wantRejected)
+			}
+			if len(accepted) < 2 {
+				t.Fatalf("history was not summarized in parts: %d accepted requests", len(accepted))
+			}
+			for idx, body := range accepted {
+				messages := acceptedMessages[idx]
+				for i, msg := range messages {
+					if msg.Role == provider.RoleTool && (i == 0 || (messages[i-1].Role != provider.RoleAssistant && messages[i-1].Role != provider.RoleTool)) {
+						t.Fatalf("request %d has a tool result without its call at message %d", idx+1, i)
+					}
+				}
+				if idx == 0 {
+					if !strings.Contains(body, "early-history-marker") {
+						t.Fatal("first part does not start at the beginning of the history")
+					}
+					continue
+				}
+				if strings.Contains(body, "early-history-marker") {
+					t.Fatalf("part %d repeats history an earlier part summarized", idx+1)
+				}
+				if !strings.Contains(body, fmt.Sprintf("part summary %d", idx)) {
+					t.Fatalf("part %d does not carry the summary of part %d", idx+1, idx)
+				}
+			}
+			// The last two tool calls, in "middle history 150" and the tail,
+			// are kept after the summary rather than summarized.
+			for idx := range 150 {
+				marker := fmt.Sprintf("middle history %03d", idx)
+				if !slices.ContainsFunc(accepted, func(body string) bool { return strings.Contains(body, marker) }) {
+					t.Fatalf("no part summarized %q", marker)
+				}
+			}
+			if last := accepted[len(accepted)-1]; strings.Contains(last, compactionPartNote) {
+				t.Fatal("the last part was told more history follows")
+			}
+			if !strings.Contains(accepted[0], compactionPartNote) {
+				t.Fatal("the first part was not told more history follows")
+			}
+
+			timeline, err := testTimelineForChat(context.Background(), st, chat.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := fmt.Sprintf("part summary %d", len(accepted))
+			if !slices.ContainsFunc(timeline, func(item domain.TimelineItem) bool {
+				compacted, ok := item.Content.(domain.Compaction)
+				return ok && compacted.Status == "completed" && compacted.Summary == want
+			}) {
+				t.Fatalf("no completed compaction with the last part's summary %q", want)
+			}
+		})
 	}
-	cfg := testConfig(t)
-	cfg.Providers = map[string]config.Provider{"test": providerCfg}
-	engine := New(cfg, nil, nil)
-	req := provider.ChatRequest{Model: "test", Messages: []provider.Message{
-		{Role: provider.RoleSystem, Content: "system"},
-		{Role: provider.RoleUser, Content: "oldest history"},
-		{Role: provider.RoleAssistant, Content: "newer history"},
-		{Role: provider.RoleUser, Content: "compact now"},
-	}}
-	summary, _, err := engine.summarizeInTemporaryChat(context.Background(), domain.Session{}, domain.Chat{ProviderID: "test", ModelID: "test"}, client, req, nil)
-	if err != nil {
-		t.Fatal(err)
+}
+
+func TestCompactionBudgetLearnsFromTheServer(t *testing.T) {
+	t.Parallel()
+
+	req := provider.ChatRequest{Messages: []provider.Message{{Role: provider.RoleUser, Content: strings.Repeat("x", 8000)}}}
+	bytes := compactionRequestBytes(req)
+
+	guessed := newCompactionBudget(0)
+	if !guessed.fits(req) || guessed.measured {
+		t.Fatal("a budget without a context window must accept any request as a guess")
 	}
-	if summary != "summary" || len(requests) != 2 {
-		t.Fatalf("summary = %q, requests = %d", summary, len(requests))
+
+	counted := newCompactionBudget(0)
+	counted.learnOverflow(req, &provider.APIError{StatusCode: 400, Body: fmt.Sprintf(`{"error":{"code":"context_length_exceeded","message":"prompt of %d tokens exceeds the context of %d tokens"}}`, bytes/2, bytes/4)})
+	if counted.fits(req) || !counted.measured || counted.bytesPerToken != 2 || counted.tokens != bytes/8 {
+		t.Fatalf("budget after a counted overflow = %+v", counted)
 	}
-	if got := requests[1]; len(got) != 3 || got[0].Content != "system" || got[1].Content != "newer history" || got[2].Content != "compact now" {
-		t.Fatalf("retried messages = %#v", got)
+
+	uncounted := newCompactionBudget(0)
+	uncounted.learnOverflow(req, &provider.APIError{StatusCode: 400, Body: `{"error":{"code":"context_length_exceeded"}}`})
+	if uncounted.fits(req) || !uncounted.measured {
+		t.Fatalf("a rejected request must no longer fit: %+v", uncounted)
+	}
+
+	usage := newCompactionBudget(100_000)
+	usage.learnUsage(req, domain.Usage{PromptTokens: bytes / 3})
+	if !usage.measured || usage.bytesPerToken < 2.9 || usage.bytesPerToken > 3.1 {
+		t.Fatalf("budget after usage = %+v", usage)
 	}
 }
 

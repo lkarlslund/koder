@@ -884,10 +884,11 @@ func (e *Engine) compactChat(ctx context.Context, session domain.Session, rt *ch
 	if err != nil {
 		return err
 	}
-	req, firstKeptItemID, err := e.buildCompactionRequestForTimeline(session, tempChat, timeline, instructions, e.ProviderStreamingEnabled(tempChat))
-	if err != nil || len(req.Messages) == 0 {
-		return err // nothing new since the last compaction
+	segmentStart, keepStart := e.compactionCut(timeline)
+	if keepStart <= segmentStart {
+		return nil // nothing new since the last compaction
 	}
+	firstKeptItemID := firstKeptItemIDForCompactionCut(timeline, keepStart)
 
 	beforeContextTokens, _ := e.EstimateContextTokensForTimeline(session, chat, timeline)
 	compactionItem, err := rt.AppendCompaction(ctx, domain.Compaction{
@@ -920,7 +921,7 @@ func (e *Engine) compactChat(ctx context.Context, session domain.Session, rt *ch
 		summary, perf, err = e.summarizeInSharedRequest(ctx, session, chat, client, shared, out)
 	}
 	if errors.Is(err, errSharedCompactionUnusable) {
-		summary, perf, err = e.summarizeInTemporaryChat(ctx, session, tempChat, tempClient, req, out)
+		summary, perf, err = e.summarizeHistory(ctx, session, tempChat, tempClient, timeline, segmentStart, keepStart, instructions, out)
 	}
 	if perf.HasAny() {
 		performance = &perf
@@ -1039,52 +1040,235 @@ func (e *Engine) summarizeInSharedRequest(ctx context.Context, session domain.Se
 	return "", perf, errSharedCompactionUnusable
 }
 
+// compactionCut returns where the history the next compaction summarizes
+// starts and ends: it starts after the last compaction and ends where the
+// preserved tail of tool calls begins. They are equal when nothing is new.
+func (e *Engine) compactionCut(timeline []domain.TimelineItem) (segmentStart, keepStart int) {
+	segmentStart = compactionSegmentStartForNextCut(timeline, len(timeline))
+	keepStart = segmentStart + modelruntime.PreservedTimelineToolCallTailStart(timeline[segmentStart:], e.CompactionKeepToolCalls())
+	return segmentStart, keepStart
+}
+
 // buildCompactionRequestForTimeline builds the temporary chat's request: the
 // timeline up to the cut point, rendered like a normal turn (earlier
 // compaction summaries included), with the compaction prompt as the user
 // message. It also returns the first item kept after the summary. The request
 // has no messages when nothing is new since the last compaction.
 func (e *Engine) buildCompactionRequestForTimeline(session domain.Session, tempChat domain.Chat, timeline []domain.TimelineItem, instructions string, stream bool) (provider.ChatRequest, string, error) {
-	segmentStart := compactionSegmentStartForNextCut(timeline, len(timeline))
-	keepStart := segmentStart + modelruntime.PreservedTimelineToolCallTailStart(timeline[segmentStart:], e.CompactionKeepToolCalls())
+	segmentStart, keepStart := e.compactionCut(timeline)
 	if keepStart <= segmentStart {
 		return provider.ChatRequest{}, "", nil
 	}
-	envelope, err := e.BuildPromptEnvelopeForTimeline(session, tempChat, timeline[:keepStart], e.compactPromptWithInstructions(instructions), nil, nil, nil)
+	req, err := e.compactionPartRequest(session, tempChat, timeline, segmentStart, keepStart, keepStart, "", instructions, stream)
 	if err != nil {
 		return provider.ChatRequest{}, "", err
 	}
-	req := e.ChatRequest(session, tempChat, provider.SerializePromptEnvelope(envelope), stream)
 	return req, firstKeptItemIDForCompactionCut(timeline, keepStart), nil
 }
 
+// compactionPartNote tells the model that a request holds only the start of
+// the history being summarized.
+const compactionPartNote = "This request holds only the earlier part of the session; the rest follows in a later request, which receives your summary in place of this part. Summarize this part completely, keeping every detail the rest may depend on."
+
+// compactionPartRequest builds the temporary chat's request for the history
+// in timeline[from:end], which is the whole history to summarize when end is
+// keepStart. carried summarizes the history before from, from earlier
+// parts; without it that history renders as in a normal turn, earlier
+// compaction summaries included.
+func (e *Engine) compactionPartRequest(session domain.Session, tempChat domain.Chat, timeline []domain.TimelineItem, from, end, keepStart int, carried, instructions string, stream bool) (provider.ChatRequest, error) {
+	items := timeline[:end]
+	if carried != "" {
+		items = append(slices.Clip(items), domain.TimelineItem{Content: domain.Compaction{
+			Summary:         carried,
+			Status:          "completed",
+			FirstKeptItemID: timeline[from].ID,
+		}})
+	}
+	if end < keepStart {
+		instructions = strings.TrimSpace(instructions + "\n\n" + compactionPartNote)
+	}
+	envelope, err := e.BuildPromptEnvelopeForTimeline(session, tempChat, items, e.compactPromptWithInstructions(instructions), nil, nil, nil)
+	if err != nil {
+		return provider.ChatRequest{}, err
+	}
+	return e.ChatRequest(session, tempChat, provider.SerializePromptEnvelope(envelope), stream), nil
+}
+
+// compactionBudget sizes compaction requests to the compaction model's
+// context window. It starts from the configured window and four bytes per
+// token, and corrects both from what the server reports.
+type compactionBudget struct {
+	tokens        int // prompt tokens a request may use; 0 when unknown
+	bytesPerToken float64
+	// measured is set once the server has counted or rejected a request,
+	// so the budget is no longer a guess.
+	measured bool
+}
+
+func newCompactionBudget(contextWindow int) compactionBudget {
+	budget := compactionBudget{bytesPerToken: 4}
+	if contextWindow > 0 {
+		budget.tokens = compactionPromptTokens(contextWindow)
+	}
+	return budget
+}
+
+// compactionPromptTokens leaves room in the context window for the summary
+// and the reasoning before it.
+func compactionPromptTokens(contextWindow int) int {
+	return max(contextWindow-compactionSummaryRoom, contextWindow/2)
+}
+
+func compactionRequestBytes(req provider.ChatRequest) int {
+	payload, err := json.Marshal(req.Messages)
+	if err != nil {
+		return 0
+	}
+	return len(payload)
+}
+
+func (b compactionBudget) estimate(req provider.ChatRequest) int {
+	return int(float64(compactionRequestBytes(req)) / b.bytesPerToken)
+}
+
+func (b compactionBudget) fits(req provider.ChatRequest) bool {
+	return b.tokens <= 0 || b.estimate(req) <= b.tokens
+}
+
+// learnOverflow tightens the budget after the server rejected req as too
+// large, so that req itself no longer fits.
+func (b *compactionBudget) learnOverflow(req provider.ChatRequest, err error) {
+	if prompt, window, ok := provider.ContextOverflowTokens(err); ok && prompt > window {
+		if bytes := compactionRequestBytes(req); bytes > 0 {
+			b.bytesPerToken, b.measured = float64(bytes)/float64(prompt), true
+		}
+		tokens := compactionPromptTokens(window)
+		if b.tokens > 0 {
+			tokens = min(tokens, b.tokens)
+		}
+		b.tokens = tokens
+		return
+	}
+	// The server did not say how large the prompt was; aim lower.
+	b.tokens, b.measured = b.estimate(req)*3/4, true
+}
+
+// learnUsage corrects the bytes per token from a request the server counted.
+func (b *compactionBudget) learnUsage(req provider.ChatRequest, usage domain.Usage) {
+	if bytes := compactionRequestBytes(req); usage.PromptTokens > 0 && bytes > 0 {
+		b.bytesPerToken, b.measured = float64(bytes)/float64(usage.PromptTokens), true
+	}
+}
+
+// summarizeHistory summarizes timeline[from:keepStart] in the temporary
+// chat. History that does not fit the compaction model's context window is
+// summarized in parts that end on timeline items, so a tool result never
+// loses its call; each part's request carries the summary of the parts
+// before it in place of their history, and the last part's summary covers
+// the whole history.
+func (e *Engine) summarizeHistory(ctx context.Context, session domain.Session, tempChat domain.Chat, client *provider.Client, timeline []domain.TimelineItem, from, keepStart int, instructions string, out chan<- domain.Event) (string, domain.ModelPerformance, error) {
+	stream := e.ProviderStreamingEnabled(tempChat)
+	contextWindow := 0
+	if model, err := e.settings.Model(tempChat); err == nil {
+		contextWindow = model.ContextWindow
+	}
+	budget := newCompactionBudget(contextWindow)
+	carried := ""
+	part := 1
+	for {
+		req, end, err := e.fittingCompactionPart(session, tempChat, timeline, from, keepStart, carried, instructions, stream, budget)
+		if err != nil {
+			return "", domain.ModelPerformance{}, err
+		}
+		if end < keepStart && part == 1 && carried == "" {
+			emit(out, domain.Event{Kind: domain.EventKindStatus, Text: "History is larger than the compaction model's context window; summarizing it in parts", Meta: map[string]string{"compaction": "progress"}})
+		}
+		resp, err := e.summarizeInTemporaryChat(ctx, session, tempChat, client, req, out)
+		if provider.IsContextWindowExceeded(err) {
+			if end == from+1 {
+				return "", domain.ModelPerformance{}, fmt.Errorf("compaction: history item %s alone does not fit the compaction model's context window: %w", timeline[from].ID, err)
+			}
+			budget.learnOverflow(req, err)
+			emit(out, domain.Event{Kind: domain.EventKindStatus, Text: "Compaction prompt exceeded the context window; summarizing the history in smaller parts", Meta: map[string]string{"compaction": "progress"}})
+			continue
+		}
+		if err != nil {
+			return "", resp.Performance, err
+		}
+		budget.learnUsage(req, resp.Usage)
+		if end >= keepStart {
+			return resp.Text, resp.Performance, nil
+		}
+		if resp.Text == "" {
+			return "", resp.Performance, fmt.Errorf("empty compaction summary for part %d of the history", part)
+		}
+		carried, from = resp.Text, end
+		emit(out, domain.Event{Kind: domain.EventKindStatus, Text: fmt.Sprintf("Summarized part %d of the history; continuing", part), Meta: map[string]string{"compaction": "progress"}})
+		part++
+	}
+}
+
+// fittingCompactionPart returns the request for the longest stretch of
+// history from `from` that fits the budget, and the index it ends at.
+func (e *Engine) fittingCompactionPart(session domain.Session, tempChat domain.Chat, timeline []domain.TimelineItem, from, keepStart int, carried, instructions string, stream bool, budget compactionBudget) (provider.ChatRequest, int, error) {
+	build := func(end int) (provider.ChatRequest, error) {
+		return e.compactionPartRequest(session, tempChat, timeline, from, end, keepStart, carried, instructions, stream)
+	}
+	req, err := build(keepStart)
+	if err != nil || budget.fits(req) {
+		return req, keepStart, err
+	}
+	// The longest part that fits ends in (from, keepStart).
+	fit, fitReq := from, provider.ChatRequest{}
+	for tooLarge := keepStart; tooLarge-fit > 1; {
+		mid := fit + (tooLarge-fit)/2
+		req, err := build(mid)
+		if err != nil {
+			return provider.ChatRequest{}, 0, err
+		}
+		if budget.fits(req) {
+			fit, fitReq = mid, req
+		} else {
+			tooLarge = mid
+		}
+	}
+	switch {
+	case fit > from:
+		return fitReq, fit, nil
+	case !budget.measured:
+		// Nothing fits by a guessed estimate, so the guess or the
+		// configured window is wrong: let the server judge the whole
+		// history, and size the parts from its answer.
+		return req, keepStart, nil
+	default:
+		fitReq, err = build(from + 1)
+		return fitReq, from + 1, err
+	}
+}
+
 // summarizeInTemporaryChat sends the temporary chat's request and returns the
-// reply. Streamed text stays out of the real chat; only progress is reported.
-// If the prompt overflows the context window, the oldest message is dropped
-// and the request retried. A model that ends while still thinking is asked
-// once more with thinking turned off.
-func (e *Engine) summarizeInTemporaryChat(ctx context.Context, session domain.Session, tempChat domain.Chat, client *provider.Client, req provider.ChatRequest, out chan<- domain.Event) (string, domain.ModelPerformance, error) {
+// reply, its text trimmed. Streamed text stays out of the real chat; only
+// progress is reported. A model that ends while still thinking is asked once
+// more with thinking turned off.
+func (e *Engine) summarizeInTemporaryChat(ctx context.Context, session domain.Session, tempChat domain.Chat, client *provider.Client, req provider.ChatRequest, out chan<- domain.Event) (chatpkg.ModelResponse, error) {
 	thinkingRetried := false
 	for {
 		resp, err := e.completeWithCompactionProgress(ctx, session, tempChat, client, req, out)
-		if err == nil {
-			// Reasoning is never a summary: replacing history with it loses
-			// the history. Fail instead, which keeps the history intact.
-			summary := strings.TrimSpace(resp.Text)
-			if summary == "" && strings.TrimSpace(resp.RawReasoning) != "" {
-				if next, ok := client.WithoutThinking(req); ok && !thinkingRetried {
-					thinkingRetried, req = true, next
-					emit(out, domain.Event{Kind: domain.EventKindStatus, Text: "Compaction model only thought; retrying without thinking", Meta: map[string]string{"compaction": "progress"}})
-					continue
-				}
-				return "", resp.Performance, errors.New("compaction model ended after thinking without writing a summary")
+		if err != nil {
+			return chatpkg.ModelResponse{}, err
+		}
+		// Reasoning is never a summary: replacing history with it loses
+		// the history. Fail instead, which keeps the history intact.
+		resp.Text = strings.TrimSpace(resp.Text)
+		if resp.Text == "" && strings.TrimSpace(resp.RawReasoning) != "" {
+			if next, ok := client.WithoutThinking(req); ok && !thinkingRetried {
+				thinkingRetried, req = true, next
+				emit(out, domain.Event{Kind: domain.EventKindStatus, Text: "Compaction model only thought; retrying without thinking", Meta: map[string]string{"compaction": "progress"}})
+				continue
 			}
-			return summary, resp.Performance, nil
+			return resp, errors.New("compaction model ended after thinking without writing a summary")
 		}
-		if !provider.IsContextWindowExceeded(err) || !dropOldestCompactionMessage(&req) {
-			return "", domain.ModelPerformance{}, err
-		}
-		emit(out, domain.Event{Kind: domain.EventKindStatus, Text: "Compaction prompt exceeded the context window; retrying without its oldest item", Meta: map[string]string{"compaction": "progress"}})
+		return resp, nil
 	}
 }
 
@@ -1155,21 +1339,6 @@ func compactionSegmentStartForNextCut(timeline []domain.TimelineItem, keepStart 
 		segmentStart = idx + 1
 	}
 	return segmentStart
-}
-
-func dropOldestCompactionMessage(req *provider.ChatRequest) bool {
-	if req == nil || len(req.Messages) < 2 {
-		return false
-	}
-	last := len(req.Messages) - 1 // Preserve the final compaction instruction.
-	for index := 0; index < last; index++ {
-		if req.Messages[index].Role == provider.RoleSystem {
-			continue
-		}
-		req.Messages = append(req.Messages[:index], req.Messages[index+1:]...)
-		return true
-	}
-	return false
 }
 
 func compactionPromptProgressText(meta map[string]string) string {
