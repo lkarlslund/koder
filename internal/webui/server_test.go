@@ -4631,7 +4631,7 @@ func newTestControllerAndEngine(t *testing.T, workdir string, providerURL ...str
 		baseURL = providerURL[0]
 	}
 	cfg.Providers = map[string]config.Provider{
-		"test": {BaseURL: baseURL},
+		"test": {BaseURL: baseURL, Stream: os.Getenv("KODER_TEST_PROVIDER_STREAM") != ""},
 	}
 	cfg.SetModelConfig(config.ModelConfig{ProviderID: "test", ModelID: "model", ContextWindow: 32768})
 	if err := cfg.Save(); err != nil {
