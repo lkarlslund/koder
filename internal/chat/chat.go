@@ -1537,6 +1537,26 @@ func (r *Chat) TimelinePage(ctx context.Context, before id.ID, limit int, all bo
 	return TimelinePage{}, fmt.Errorf("timeline page limit is required")
 }
 
+// TimelineItem returns one transcript item in full, its live value when the
+// chat holds it in memory.
+func (r *Chat) TimelineItem(ctx context.Context, itemID id.ID) (domain.TimelineItem, error) {
+	r.mu.RLock()
+	if r.state != nil {
+		if item, ok := r.state.TimelineItem(itemID); ok {
+			item = snapshotTimelineItem(item)
+			r.mu.RUnlock()
+			return item, nil
+		}
+	}
+	st := r.deps.Store
+	chatID := r.chat.ID
+	r.mu.RUnlock()
+	if st == nil {
+		return domain.TimelineItem{}, fmt.Errorf("store is required")
+	}
+	return storedTimelineItem(ctx, st, chatID, itemID)
+}
+
 // TimelinePageAfter returns the page immediately newer than after.
 func (r *Chat) TimelinePageAfter(ctx context.Context, after id.ID, limit int) (TimelinePage, error) {
 	if err := r.EnsureTimeline(ctx); err != nil {

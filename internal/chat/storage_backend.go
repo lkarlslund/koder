@@ -623,6 +623,26 @@ func workingSetStartAfterCompaction(items []domain.TimelineItem) (int, bool) {
 	return 0, false
 }
 
+func storedTimelineItem(ctx context.Context, st *store.Store, chatID, itemID id.ID) (domain.TimelineItem, error) {
+	item, err := timelineCollection(st).Get(ctx, string(itemID))
+	if err != nil {
+		return domain.TimelineItem{}, err
+	}
+	if item.ChatID != chatID {
+		return domain.TimelineItem{}, fmt.Errorf("timeline item %s not found in chat %s", itemID, chatID)
+	}
+	return item, nil
+}
+
+// TimelineItem returns one stored transcript item of a chat.
+func (s *Source) TimelineItem(ctx context.Context, chatID, itemID id.ID) (domain.TimelineItem, error) {
+	deps, err := s.currentDeps()
+	if err != nil {
+		return domain.TimelineItem{}, err
+	}
+	return storedTimelineItem(ctx, deps.Store, chatID, itemID)
+}
+
 func timelinePageForChat(ctx context.Context, st *store.Store, chatID, before id.ID, limit int, all bool) (TimelinePage, error) {
 	if all || limit <= 0 {
 		items, err := timelineForChat(ctx, st, chatID)

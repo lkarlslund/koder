@@ -4848,8 +4848,9 @@ function timeoutLabel(value) {
         toolShowsInline(tool) { return toolShowsInline(tool); },
         // openToolInspector shows everything about one tool call: its
         // arguments, the exact command and the whole output or result.
-        openToolInspector(tool, item) {
+        openToolInspector(tool, item, loadedInFull = false) {
           if (!tool) return;
+          const key = String(tool.tool_call_id || '') + '@' + this.timelineItemID(item || {});
           const kind = String(tool.tool || '');
           const args = toolArgs(tool);
           const data = toolData(tool);
@@ -4879,10 +4880,24 @@ function timeoutLabel(value) {
             command,
             output: command ? String(firstValue(data, ['output', 'Output']) || toolResultText(tool) || toolErrorText(tool) || '').trim() : '',
             resultHTML,
+            key,
           };
+          if (!loadedInFull) this.loadToolInspectorInFull(tool, item, key);
+        },
+        // The transcript holds long tool output shortened, so the inspector
+        // shows what it has at once and then the whole item from the server.
+        loadToolInspectorInFull(tool, item, key) {
+          const itemID = this.timelineItemID(item || {});
+          const chatID = String(item?.chat_id || item?.ChatID || this.activeChatID() || '');
+          if (!itemID || !chatID || !tool?.tool_call_id) return;
+          this.rpcOn(this.ws, 'timeline_item', {chat_id: chatID, item_id: itemID}).then(full => {
+            if (!this.toolInspector.open || this.toolInspector.key !== key) return;
+            const fullTool = (full?.content?.tools || []).find(call => call.tool_call_id === tool.tool_call_id);
+            if (fullTool) this.openToolInspector(fullTool, full, true);
+          }).catch(() => {});
         },
         closeToolInspector() {
-          this.toolInspector = {open: false, icon: '', title: '', subtitle: '', badge: '', badgeClass: '', meta: [], command: '', output: '', resultHTML: ''};
+          this.toolInspector = {open: false, icon: '', title: '', subtitle: '', badge: '', badgeClass: '', meta: [], command: '', output: '', resultHTML: '', key: ''};
         },
         // The inspector shows the whole result, so it opens the folded lines.
         expandToolInspectorResult(el) {

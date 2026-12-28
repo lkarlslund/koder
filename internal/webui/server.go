@@ -1089,7 +1089,7 @@ func (s *Server) handleRPC(ctx context.Context, clientID string, method string, 
 		}
 		return timelinePageResponse{
 			ChatID:    in.ChatID,
-			Items:     page.Items,
+			Items:     browserTimeline(page.Items),
 			HasMore:   page.HasMore,
 			HasNewer:  page.HasNewer,
 			Before:    page.Before,
@@ -1097,6 +1097,15 @@ func (s *Server) handleRPC(ctx context.Context, clientID string, method string, 
 			LoadedAll: page.LoadedAll,
 			Total:     page.Total,
 		}, nil
+	case "timeline_item":
+		var in struct {
+			ChatID id.ID `json:"chat_id"`
+			ItemID id.ID `json:"item_id"`
+		}
+		if err := decodeParams(params, &in); err != nil {
+			return nil, err
+		}
+		return s.controller.TimelineItem(ctx, s.clientSelection(clientID).SessionID, in.ChatID, in.ItemID)
 	case "switch_chat":
 		var in struct {
 			ChatID id.ID `json:"chat_id"`
@@ -2021,7 +2030,7 @@ func trimSnapshotTimeline(snapshot chat.Snapshot, limit int) chat.Snapshot {
 		return snapshot
 	}
 	if limit <= 0 || total <= limit {
-		snapshot.Timeline = slices.Clone(snapshot.Timeline)
+		snapshot.Timeline = slices.Clone(browserTimeline(snapshot.Timeline))
 		if snapshot.TimelineHasMore {
 			snapshot.TimelineLoadedAll = false
 		} else {
@@ -2032,7 +2041,7 @@ func trimSnapshotTimeline(snapshot chat.Snapshot, limit int) chat.Snapshot {
 		return snapshot
 	}
 	start := total - limit
-	snapshot.Timeline = slices.Clone(snapshot.Timeline[start:])
+	snapshot.Timeline = slices.Clone(browserTimeline(snapshot.Timeline[start:]))
 	snapshot.TimelineHasMore = true
 	snapshot.TimelineHasNewer = false
 	snapshot.TimelineLoadedAll = false
@@ -2319,8 +2328,9 @@ func chatDeltaFromUpdate(update chat.Update) chatDelta {
 		delta.CronJobs = snapshot.CronJobs
 	}
 	if update.ReplaceTimeline {
-		delta.Timeline = snapshot.Timeline
+		delta.Timeline = browserTimeline(snapshot.Timeline)
 	} else if item, ok := changedTimelineItem(update); ok {
+		item, _ = browserTimelineItem(item)
 		delta.Item = &item
 	}
 	return delta

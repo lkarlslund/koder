@@ -1197,6 +1197,21 @@ func (c *Controller) TimelinePage(ctx context.Context, sessionID, chatID, before
 	return owner.TimelinePage(ctx, chatID, before, limit, all)
 }
 
+// TimelineItem returns one transcript item in full.
+func (c *Controller) TimelineItem(ctx context.Context, sessionID, chatID, itemID id.ID) (domain.TimelineItem, error) {
+	if sessionID == "" {
+		return domain.TimelineItem{}, fmt.Errorf("session id is required")
+	}
+	if c.agent == nil {
+		return domain.TimelineItem{}, fmt.Errorf("no chat agent")
+	}
+	owner, err := c.agent.LoadSession(ctx, sessionID)
+	if err != nil {
+		return domain.TimelineItem{}, err
+	}
+	return owner.TimelineItem(ctx, chatID, itemID)
+}
+
 // TimelinePageAfter returns transcript items immediately newer than after.
 func (c *Controller) TimelinePageAfter(ctx context.Context, sessionID, chatID, after id.ID, limit int) (chat.TimelinePage, error) {
 	if sessionID == "" {

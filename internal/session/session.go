@@ -511,6 +511,26 @@ func (s *Session) TimelinePage(ctx context.Context, chatID, before id.ID, limit 
 	return s.chatsSrc.TimelinePage(ctx, chatID, before, limit, all)
 }
 
+// TimelineItem returns one transcript item of a chat owned by this session.
+func (s *Session) TimelineItem(ctx context.Context, chatID, itemID id.ID) (domain.TimelineItem, error) {
+	if s == nil {
+		return domain.TimelineItem{}, fmt.Errorf("session is required")
+	}
+	if chatID == "" || itemID == "" {
+		return domain.TimelineItem{}, fmt.Errorf("chat id and item id are required")
+	}
+	s.mu.RLock()
+	_, ok := chatByID(s.chats, chatID)
+	s.mu.RUnlock()
+	if !ok {
+		return domain.TimelineItem{}, fmt.Errorf("chat %s not found", chatID)
+	}
+	if rt := s.runtime(chatID); rt != nil {
+		return rt.TimelineItem(ctx, itemID)
+	}
+	return s.chatsSrc.TimelineItem(ctx, chatID, itemID)
+}
+
 // TimelinePageAfter returns the page immediately newer than after.
 func (s *Session) TimelinePageAfter(ctx context.Context, chatID, after id.ID, limit int) (chatpkg.TimelinePage, error) {
 	if s == nil {
