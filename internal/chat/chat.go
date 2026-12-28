@@ -2888,9 +2888,15 @@ func (r *Chat) handleInterrupt(reason CancelReason) {
 	} else {
 		r.statusText = "Stopping after current turn"
 	}
+	// A turn waiting to retry a failed request has no current work to
+	// finish, so stopping after it means not retrying.
+	waitingToRetry := r.retry != nil && !reason.Hard()
 	r.mu.Unlock()
 	if cancel != nil && reason.Hard() {
 		cancel()
+	}
+	if waitingToRetry {
+		r.retryGate.GiveUp()
 	}
 	_ = r.Persist(context.Background(), nil)
 	if reason.Hard() {
@@ -3630,7 +3636,10 @@ func (r *Chat) handleStreamClosedForTurn(turn uint64) {
 	r.running = nil
 	r.activeUserSource = ""
 	draining := r.draining
-	preserveGracefulStop := !turnFinished && r.drainReason == CancelReasonUserInterrupt
+	// A graceful stop asked for during a turn that now waits for approval or
+	// input still applies once that turn resumes. A turn that failed is over,
+	// so its stop is spent: keeping it would block the queue for good.
+	preserveGracefulStop := (r.status == StatusWaitingApproval || r.status == StatusWaitingInput) && r.drainReason == CancelReasonUserInterrupt
 	if !preserveGracefulStop {
 		r.draining = false
 		r.drainReason = ""
