@@ -15,7 +15,7 @@ import (
 
 const parameters = `{"type":"object","properties":{` +
 	`"action":{"type":"string","enum":["list","get","create","update","delete"],"description":"list shows the current index; get reads a memory in full; create, update and delete change memories."},` +
-	`"scope":{"type":"string","enum":["global","project"],"description":"global: the user, their machine and preferences that apply in every project. project: this project only. Required for create; for get, update and delete it may be omitted when the name is unique."},` +
+	`"scope":{"type":"string","enum":["global","project"],"description":"project: this project only; the default choice. global: only a fact about the user that holds in every project and every chat: who they are, how they want you to work, their machine and setup. Required for create; for get, update and delete it may be omitted when the name is unique."},` +
 	`"name":{"type":"string","description":"Short kebab-case name, e.g. prefers-terse-answers"},` +
 	`"description":{"type":"string","description":"One specific line saying what the memory is; it is shown in every chat's memory index. Required for create."},` +
 	`"content":{"type":"string","description":"The memory itself. For a rule or preference, say why and when it applies. Required for create."}` +
@@ -27,7 +27,9 @@ func init() {
 		Description: "Read and keep notes that carry over to later chats.",
 		Usage: "The memory index is in your instructions. Use get to read a memory before relying on its details. " +
 			"Create a memory when you learn something that will matter in later chats: the user's preferences, corrections and approaches they confirmed, facts about their machine or setup, or project decisions and context that the code does not show. " +
-			"Use scope=global for the user and their machine, scope=project for this project. " +
+			"Save to scope=project unless the memory is about the user themselves and holds in every project: who they are, how they want you to work, their machine and setup. " +
+			"A customer, a colleague or other person, a purchase, a product, a place, a research topic, a service you looked up or a task is project memory, even in a chat that has no real project. When unsure, it is project memory. " +
+			"Global memory is small and appears in every chat; when it is full, do not delete or merge global memories to make room unless the user asks. " +
 			"Update a memory rather than creating a near-duplicate, and delete one that turns out wrong or stale. " +
 			"Do not save what the code, git history or AGENTS.md already records, task progress, guesses, or credentials.",
 		Parameters:  parameters,
@@ -88,7 +90,7 @@ func (tool) Call(_ context.Context, opts tools.Options) (tools.Result, error) {
 	scope := memory.Scope(args["scope"])
 	switch args["action"] {
 	case "list":
-		return result(store.Instructions(root)), nil
+		return result(store.Index(root)), nil
 	case "create":
 		created, err := store.Create(memory.Memory{Scope: scope, Name: args["name"], Description: args["description"], Content: args["content"]}, root)
 		if err != nil {

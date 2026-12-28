@@ -32,7 +32,10 @@ const (
 // Limits keep the index small enough to sit in every prompt and push the
 // model to update or delete memories rather than pile them up.
 const (
-	MaxMemories       = 100
+	MaxMemories = 100
+	// MaxGlobalMemories is lower: global memories sit in every chat in
+	// every project, so they are kept for the user and their setup.
+	MaxGlobalMemories = 40
 	MaxNameLen        = 64
 	MaxDescriptionLen = 200
 	MaxContentLen     = 8 << 10
@@ -149,8 +152,11 @@ func (s *Store) Create(memory Memory, projectRoot string) (Memory, error) {
 	if slices.ContainsFunc(existing, func(m Memory) bool { return m.Name == memory.Name }) {
 		return Memory{}, fmt.Errorf("%w: %s memory %q; update it instead", ErrExists, memory.Scope, memory.Name)
 	}
-	if len(existing) >= MaxMemories {
-		return Memory{}, fmt.Errorf("%s memory is full (%d memories); update or delete memories before creating more", memory.Scope, MaxMemories)
+	if limit := MaxFor(memory.Scope); len(existing) >= limit {
+		if memory.Scope == ScopeGlobal {
+			return Memory{}, fmt.Errorf("global memory is full (%d of %d); save this as project memory if it belongs to this project, or not at all. Do not delete or merge global memories to make room unless the user asks", len(existing), limit)
+		}
+		return Memory{}, fmt.Errorf("%s memory is full (%d memories); update or delete memories before creating more", memory.Scope, limit)
 	}
 	return s.write(memory, projectRoot)
 }
@@ -298,4 +304,12 @@ func secretKind(text string) string {
 		}
 	}
 	return ""
+}
+
+// MaxFor is how many memories a scope may hold.
+func MaxFor(scope Scope) int {
+	if scope == ScopeGlobal {
+		return MaxGlobalMemories
+	}
+	return MaxMemories
 }

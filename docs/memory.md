@@ -5,8 +5,10 @@ Koder keeps notes the model carries between chats as markdown files.
 ## Where memories live
 
 - **Global memory** — `memory/` beside the config file (usually
-  `~/.config/koder/memory/`): the user, their machine, and preferences that
-  apply in every project.
+  `~/.config/koder/memory/`): the user themselves, their machine and setup,
+  and how they want the model to work, in every project. It appears in every
+  chat, so the memory tool steers the model to project memory for anything
+  else: customers, people, purchases, products, research topics and tasks.
 - **Project memory** — `memory/projects/<project>-<hash>/` in the state
   directory: one project's private notes. It is kept outside the project so it
   is never committed; team-wide conventions belong in `AGENTS.md` instead.
@@ -26,7 +28,9 @@ with its first line as the description.
 ## How the model uses memory
 
 Every chat's instructions include the memory index: each memory's name and
-description, per scope, and how full the scope is. The index is read once per
+description, per scope. How full each scope is stays out of it, so a memory
+added elsewhere changes only its own line; the tool's `list` shows the
+counts. The index is read once per
 chat, and again after each compaction, and kept in between, so the chat's
 instructions do not change and the provider's prompt cache stays valid.
 
@@ -43,7 +47,7 @@ The `memory` tool reads and changes memories:
 
 | action | does |
 |---|---|
-| `list` | shows the current index |
+| `list` | shows the current index, with how full each scope is |
 | `get` | reads a memory in full |
 | `create` | adds a memory (scope, name, description, content) |
 | `update` | replaces a memory's description, content or both |
@@ -53,8 +57,10 @@ The `memory` tool reads and changes memories:
 
 ## Limits
 
-A scope holds at most 100 memories; creating more fails until memories are
-updated or deleted. Descriptions are one line under 200 characters, content
+Global memory holds at most 40 memories and a project's memory at most 100;
+creating more fails until memories are updated or deleted. When global
+memory is full, the model is told to save project memory instead and not to
+delete global memories to make room unless the user asks. Descriptions are one line under 200 characters, content
 under 8 KB. Writes that look like credentials (private keys, tokens,
 `password: …`) are refused.
 

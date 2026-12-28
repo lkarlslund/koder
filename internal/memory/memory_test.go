@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -77,14 +78,18 @@ func TestStoreRejectsBadInput(t *testing.T) {
 
 func TestStoreRefusesCreateWhenFull(t *testing.T) {
 	store := NewStore(t.TempDir(), t.TempDir())
-	for i := range MaxMemories {
+	for i := range MaxGlobalMemories {
 		if _, err := store.Create(Memory{Scope: ScopeGlobal, Name: "m" + strings.Repeat("a", i%5) + string(rune('a'+i%26)) + string(rune('a'+i/26)), Description: "d", Content: "c"}, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
 	_, err := store.Create(Memory{Scope: ScopeGlobal, Name: "one-more", Description: "d", Content: "c"}, "")
-	if err == nil || !strings.Contains(err.Error(), "full") {
+	if err == nil || !strings.Contains(err.Error(), "full") || !strings.Contains(err.Error(), "project memory") {
 		t.Fatalf("create in a full scope error = %v", err)
+	}
+	// Project memory has its own, larger room.
+	if _, err := store.Create(Memory{Scope: ScopeProject, Name: "one-more", Description: "d", Content: "c"}, "/work/koder"); err != nil {
+		t.Fatalf("project memory refused while global is full: %v", err)
 	}
 }
 
@@ -113,10 +118,18 @@ func TestInstructionsListBothScopes(t *testing.T) {
 	_, _ = store.Create(Memory{Scope: ScopeGlobal, Name: "terse-answers", Description: "User wants terse answers", Content: "c"}, root)
 	_, _ = store.Create(Memory{Scope: ScopeProject, Name: "deploy-local", Description: "How to deploy to 7979", Content: "c"}, root)
 	text := store.Instructions(root)
-	for _, want := range []string{"Global memory", "1 of 100", "- terse-answers: User wants terse answers", "Project memory (/work/koder)", "- deploy-local: How to deploy to 7979"} {
+	for _, want := range []string{"Global memory", "- terse-answers: User wants terse answers", "Project memory (/work/koder)", "- deploy-local: How to deploy to 7979"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("instructions lack %q:\n%s", want, text)
 		}
+	}
+	// How full a scope is stays out of the instructions: adding a memory
+	// would change the line above every memory in it.
+	if regexp.MustCompile(`\d+ of \d+`).MatchString(text) {
+		t.Fatalf("instructions carry counts:\n%s", text)
+	}
+	if index := store.Index(root); !strings.Contains(index, "Global memory (the user, their machine, preferences that apply everywhere), 1 of 40:") || !strings.Contains(index, "Project memory (/work/koder), 1 of 100:") {
+		t.Fatalf("index lacks counts:\n%s", index)
 	}
 	if text := store.Instructions(""); strings.Contains(text, "Project memory") || !strings.Contains(text, "terse-answers") {
 		t.Fatalf("instructions without a project:\n%s", text)
