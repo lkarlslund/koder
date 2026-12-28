@@ -45,7 +45,8 @@ func TestExecNoticesShowAsOneLine(t *testing.T) {
 		{id: 'n6', kind: 'user', created_at: '2026-11-03T13:16:09Z', content: {source: 'monitor', text: 'event: exec session output\nprocess_id: exec_569\ndescription: Download DMR extract into workspace tmp with per-minute progress lines\noutput:\nsize=88M\nsize=119M\n'}},
 		{id: 'n7', kind: 'user', created_at: '2026-11-03T13:16:09Z', content: {source: 'cron', text: 'Recurring cron job 384c4ef8 "Watch the Web Tech Stack service" (*/5 * * * *), which this chat scheduled with the cron tool, is due. Carry out its prompt:\n\nWatchdog for the service on port 8777.'}},
 		{id: 'n8', kind: 'user', created_at: '2026-11-03T13:16:09Z', content: {source: 'cron', text: 'One-shot cron job 06f359c1 (20 16 * * *) was due at Tue 2026-11-03 16:20 CET while Koder was not running. It has been deleted without running. Do not carry it out unless the user asks. Its prompt was:\n\nVerify the extractor.'}},
-		{id: 'n5', kind: 'user', created_at: '2026-11-03T13:16:10Z', content: {source: 'memory', text: 'Memory changed since the memory index in your instructions was written.'}}
+		{id: 'n5', kind: 'user', created_at: '2026-11-03T13:16:10Z', content: {source: 'memory', text: 'Memory changed since the memory index in your instructions was written.\n- added global memory tesla-locations: Tesla and phone location entities.\n- updated project memory build-steps: how to build.'}},
+		{id: 'a2', kind: 'assistant', created_at: '2026-11-03T13:16:11Z', content: {text: 'Both runs ended.'}}
 	]`
 	setup := fmt.Sprintf(`(() => {
 		const app = document.documentElement._x_dataStack[0];
@@ -59,10 +60,9 @@ func TestExecNoticesShowAsOneLine(t *testing.T) {
 		Height               float64
 	}
 	var got struct {
-		Rows                   []row
-		RawBlocks, CopyButtons int
-		MemoryShown            bool
-		Title, Output, Exit    string
+		Rows                      []row
+		AgentHeaders, CopyButtons int
+		Title, Output, Exit       string
 	}
 	if err := chromedp.Run(browserCtx,
 		chromedp.EmulateViewport(1440, 900),
@@ -70,7 +70,7 @@ func TestExecNoticesShowAsOneLine(t *testing.T) {
 		chromedp.WaitReady(`.transcript`, chromedp.ByQuery),
 		chromedp.Poll(`!!document.documentElement._x_dataStack?.[0]?.toolResultHTML`, nil),
 		chromedp.Evaluate(setup, nil),
-		chromedp.Poll(`[...document.querySelectorAll('.exec-notice-line')].filter(el => el.offsetParent).length === 7`, nil),
+		chromedp.Poll(`[...document.querySelectorAll('.exec-notice-line')].filter(el => el.offsetParent).length === 8`, nil),
 		chromedp.Evaluate(`(async () => {
 			const visible = el => !!el && !!el.offsetParent;
 			const text = el => visible(el) ? el.textContent.trim() : '';
@@ -83,8 +83,7 @@ func TestExecNoticesShowAsOneLine(t *testing.T) {
 					Height: line.getBoundingClientRect().height,
 				})),
 				CopyButtons: lines.map(line => [...line.closest('.user-turn').querySelectorAll('.copy-output-button')].filter(visible).length).reduce((a, b) => a + b, 0),
-				RawBlocks: [...document.querySelectorAll('.transcript .notification-message-text')].filter(visible).length,
-				MemoryShown: [...document.querySelectorAll('.transcript .notification-message-text')].some(el => visible(el) && el.textContent.startsWith('Memory changed')),
+				AgentHeaders: [...document.querySelectorAll('.transcript .assistant-header')].filter(visible).length,
 			};
 			lines[0].click();
 			await new Promise(r => setTimeout(r, 80));
@@ -105,6 +104,7 @@ func TestExecNoticesShowAsOneLine(t *testing.T) {
 		{Title: "Download DMR extract into workspace tmp with per-minute progress lines", Detail: "exec_569 \u00b7 size=119M"},
 		{Title: "Watch the Web Tech Stack service", Detail: "384c4ef8 \u00b7 recurring \u00b7 */5 * * * *"},
 		{Title: "Missed scheduled job 06f359c1", Detail: "06f359c1 \u00b7 one-shot \u00b7 20 16 * * *", Badge: "missed (error)"},
+		{Title: "Memory changed", Detail: "added global memory tesla-locations and 1 more"},
 	}
 	if len(got.Rows) != len(want) {
 		t.Fatalf("rows = %+v", got.Rows)
@@ -118,8 +118,10 @@ func TestExecNoticesShowAsOneLine(t *testing.T) {
 	if got.CopyButtons != 0 {
 		t.Errorf("notice rows show %d copy buttons, want none", got.CopyButtons)
 	}
-	if got.RawBlocks != 1 || !got.MemoryShown {
-		t.Errorf("raw notification blocks = %d (memory shown %v), want only the memory notice", got.RawBlocks, got.MemoryShown)
+	// The notices are rows inside the agent's turn, so the reply after them
+	// continues it rather than starting a turn with a header of its own.
+	if got.AgentHeaders != 1 {
+		t.Errorf("agent headers = %d, want 1", got.AgentHeaders)
 	}
 	if got.Title != "Measure rate and block profile after fix" || got.Exit != "0" || !strings.HasPrefix(got.Output, "curl: (28) Operation timed out\nTraceback") {
 		t.Errorf("inspector title=%q exit=%q output=%q", got.Title, got.Exit, got.Output)

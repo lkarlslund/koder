@@ -6,13 +6,14 @@ import (
 	"testing"
 	"time"
 
+	cdpruntime "github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 
 	"github.com/lkarlslund/koder/internal/domain"
 )
 
-// A memory notification shows as a message from Koder, labelled memory,
-// with its text kept as written.
+// A memory notification is a row like Koder's other notifications: it names
+// what changed, and the inspector shows the note as written.
 func TestMemoryNotificationRendersAsKoderNotice(t *testing.T) {
 	chromium := chromiumForTest(t)
 	ctrl, engine, _ := newTestControllerAndEngine(t, t.TempDir())
@@ -49,27 +50,32 @@ func TestMemoryNotificationRendersAsKoderNotice(t *testing.T) {
 	t.Cleanup(cancel)
 
 	var got struct {
-		Who, Qualifier, Text string
-		Icon                 bool
+		Title, Detail, Output string
+		Icon, Header          bool
 	}
 	if err := chromedp.Run(browserCtx,
 		chromedp.EmulateViewport(1440, 1000),
 		chromedp.Navigate(server.URL()+"/s/"+string(state.Session.ID)+"/c/"+string(state.ActiveChatID)),
-		chromedp.Poll(`!!document.querySelector('.user-turn .notification-message-text')?.offsetParent`, nil),
-		chromedp.Evaluate(`(() => {
-			const turn = document.querySelector('.user-turn .notification-message-text').closest('.user-turn');
+		chromedp.Poll(`!!document.querySelector('.user-turn .exec-notice-line')?.offsetParent`, nil),
+		chromedp.Evaluate(`(async () => {
+			const row = document.querySelector('.user-turn .exec-notice-line');
+			const turn = row.closest('.user-turn');
 			const visible = el => el && el.offsetParent ? el.textContent.trim() : '';
-			return {
-				Who: visible(turn.querySelector('.turn-header [x-text*="koder"]')),
-				Qualifier: visible(turn.querySelector('.turn-source-qualifier')),
-				Text: visible(turn.querySelector('.notification-message-text')),
-				Icon: !!turn.querySelector('.bi-journal-bookmark'),
+			const result = {
+				Title: visible(row.querySelector('.tool-line-title')),
+				Detail: visible(row.querySelector('.tool-line-detail')),
+				Icon: !!row.querySelector('.bi-journal-bookmark'),
+				Header: !!visible(turn.querySelector('.turn-header')),
 			};
-		})()`, &got),
+			row.click();
+			await new Promise(r => setTimeout(r, 80));
+			result.Output = document.querySelector('.tool-inspector .tool-command-output-body')?.textContent || '';
+			return result;
+		})()`, &got, func(p *cdpruntime.EvaluateParams) *cdpruntime.EvaluateParams { return p.WithAwaitPromise(true) }),
 	); err != nil {
 		t.Fatalf("memory notification: %v", err)
 	}
-	if got.Who != "koder" || got.Qualifier != "memory" || !got.Icon || !strings.Contains(got.Text, "- updated global memory time-zone, now: Europe/Copenhagen time zone") {
+	if got.Title != "Memory changed" || got.Detail != "updated global memory time-zone" || !got.Icon || got.Header || !strings.Contains(got.Output, "- updated global memory time-zone, now: Europe/Copenhagen time zone") {
 		t.Fatalf("memory notification = %+v", got)
 	}
 }

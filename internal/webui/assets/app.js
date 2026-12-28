@@ -697,8 +697,27 @@
     function userMessageIsNotificationSource(item) {
       return ['exec', 'monitor', 'child_report', 'cron', 'memory'].includes(userMessageSourceValue(item));
     }
-    // execNotice reads an exec or monitor notification, which is written for
-    // the model, into the parts its one-line row and the inspector show.
+    // memoryNotice reads the note that memory changed under the chat: the
+    // changes are its "- " lines.
+    function memoryNotice(text) {
+      // Lines read "- added global memory NAME: ...", "- updated global
+      // memory NAME, now: ..." or "- deleted global memory NAME".
+      const changes = splitLines(text).filter(line => line.startsWith('- ')).map(line => line.slice(2).replace(/(?:, now)?:.*$/, '').trim());
+      return {
+        title: 'Memory changed',
+        detail: changes.length > 1 ? changes[0] + ' and ' + (changes.length - 1) + ' more' : (changes[0] || ''),
+        badge: '', badgeClass: '', fields: [], output: text,
+      };
+    }
+    // plainNotice is the row for any other notification: its first line, with
+    // the rest in the inspector.
+    function plainNotice(text) {
+      const first = splitLines(text).map(line => line.trim()).find(Boolean) || 'Notification';
+      return {title: first, detail: '', badge: '', badgeClass: '', fields: [], output: text};
+    }
+    // execNotice reads a notification Koder sent the model on its own (exec,
+    // monitor, cron, memory, a child chat's report) into the parts its one-line
+    // row and the inspector show. Every notification is a row.
     // cronNotice reads the message a due or missed cron job leaves in its chat.
     function cronNotice(text) {
       const match = text.match(/^(One-shot|Recurring) cron job (\S+)(?: ("(?:[^"\\]|\\.)*"))? \(([^)]*)\)(, which this chat scheduled with the cron tool, is due| was due at [^]*? while Koder was not running)/);
@@ -717,9 +736,11 @@
     }
     function execNotice(item) {
       const source = userMessageSourceValue(item);
+      if (!userMessageIsNotificationSource(item)) return null;
       const text = String(firstValue(userMessageContent(item), ['text', 'Text']) || '');
-      if (source === 'cron') return cronNotice(text);
-      if (!['exec', 'monitor'].includes(source)) return null;
+      if (source === 'cron') return cronNotice(text) || plainNotice(text);
+      if (source === 'memory') return memoryNotice(text);
+      if (!['exec', 'monitor'].includes(source)) return plainNotice(text);
       if (text.startsWith('Koder was restarted')) {
         const count = splitLines(text).filter(line => /^- exec_/.test(line)).length;
         const stopped = text.includes('were terminated during shutdown');
@@ -3661,10 +3682,23 @@ function timeoutLabel(value) {
         },
         // An agent turn is a run of assistant items with nothing between them.
         // Only its first item shows the agent header; the rest continue it.
+        // assistantRunStart reports whether an assistant item begins a turn of
+        // its own. Koder's notifications between two assistant items are rows
+        // inside the turn, so they do not end it.
         assistantRunStart(item) {
-          const i = this.timelineIndexOf(item);
-          if (i <= 0) return true;
-          return this.renderedTimeline()[i - 1]?.kind !== 'assistant';
+          const items = this.renderedTimeline();
+          for (let i = this.timelineIndexOf(item) - 1; i >= 0; i--) {
+            if (items[i]?.kind === 'user' && execNotice(items[i])) continue;
+            return items[i]?.kind !== 'assistant';
+          }
+          return true;
+        },
+        // turnStart reports whether an item starts a new speaker's turn, which
+        // the transcript sets apart with a header and more space.
+        turnStart(item) {
+          if (item.kind === 'assistant') return this.assistantRunStart(item);
+          if (item.kind === 'user') return !execNotice(item);
+          return true;
         },
         assistantRunItems(item) {
           const list = this.renderedTimeline();
@@ -4951,6 +4985,8 @@ function timeoutLabel(value) {
           if (!tool || !tool.error) return '';
           const text = String(toolErrorText(tool) || '').trim();
           if (!text || isBareExitStatus(text)) return '';
+          // "canceled" on the row already says it.
+          if (normalizedToolStatus(tool).startsWith('cancel') && /\bcancel/i.test(text) && text.length < 80) return '';
           return text;
         },
         // A running tool's live report; the finished result replaces it.

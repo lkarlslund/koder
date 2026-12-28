@@ -116,7 +116,7 @@
         </button>
       </div>
       <template x-for="item in renderedTimeline()" :key="item.id || item.ID">
-        <section class="transcript-turn mb-4" :class="{'transcript-turn-continued': item.kind === 'assistant' && !assistantRunStart(item), 'transcript-turn-compact': item.kind === 'user' && !!execNotice(item)}" :data-timeline-item-id="timelineItemID(item)">
+        <section class="transcript-turn" :class="{'transcript-turn-start': turnStart(item)}" :data-timeline-item-id="timelineItemID(item)">
           <template x-if="item.kind === 'user'">
             <div class="turn user-turn">
               <template x-if="execNotice(item)">
@@ -153,9 +153,6 @@
                     </span>
                   </template>
                 </div>
-              </template>
-              <template x-if="userMessageIsNotification(item) && !execNotice(item)">
-                <pre class="notification-message-text" x-text="item.content?.text || ''"></pre>
               </template>
               <div class="markdown-body user-markdown-body" x-show="!userMessageIsNotification(item)">
                 <span class="user-message-text" x-html="userMessageIsNotification(item) ? '' : timelineMarkdownHTML(item, item.content?.text || '')"></span>
@@ -202,7 +199,7 @@
                     </div>
                   </template>
                   <template x-if="toolProgressVisible(tool)">
-                    <div class="tool-progress mt-2">
+                    <div class="tool-progress">
                       <div class="tool-progress-goal" x-show="toolProgressGoal(tool)"><span class="text-secondary">Goal</span> <span x-text="toolProgressGoal(tool)"></span></div>
                       <ol class="tool-progress-steps" x-show="toolProgressSteps(tool).length">
                         <template x-for="(step, index) in toolProgressSteps(tool)" :key="index"><li x-text="step"></li></template>
@@ -210,8 +207,8 @@
                       <div class="tool-progress-current" x-show="toolProgressCurrent(tool)"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span><span x-text="toolProgressCurrent(tool)"></span></div>
                     </div>
                   </template>
-                  <template x-if="toolShowsInline(tool) && tool.result && toolResultHTML(tool)"><div class="tool-result mt-2" x-html="toolResultHTML(tool)"></div></template>
-                  <template x-if="toolErrorLine(tool)"><div class="tool-error-line mt-2" x-text="toolErrorLine(tool)"></div></template>
+                  <template x-if="toolShowsInline(tool) && tool.result && toolResultHTML(tool)"><div class="tool-result" x-html="toolResultHTML(tool)"></div></template>
+                  <template x-if="toolErrorLine(tool)"><div class="tool-error-line" x-text="toolErrorLine(tool)"></div></template>
                 </div>
               </template>
             </div>
