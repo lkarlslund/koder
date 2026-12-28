@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -542,9 +543,9 @@ func (r *Runtime) BaseInstructionsForChat(session domain.Session, chat domain.Ch
 }
 
 // memoryInstructions returns the memory index for a chat. It is read once
-// per chat and then kept, so memories written during the chat do not change
-// its instructions and break the provider's prompt cache; the memory tool
-// shows the live state.
+// per chat and then kept, in the store too so a restart keeps it, so
+// memories written during the chat do not change its instructions and break
+// the provider's prompt cache; the memory tool shows the live state.
 func (r *Runtime) memoryInstructions(session domain.Session, chat domain.Chat) string {
 	store := r.tools.Memory()
 	if store == nil {
@@ -555,14 +556,20 @@ func (r *Runtime) memoryInstructions(session domain.Session, chat domain.Chat) s
 	if known, ok := r.memoryIndex[chat.ID]; ok && chat.ID != "" {
 		return known.index
 	}
+	if r.memoryIndex == nil {
+		r.memoryIndex = map[id.ID]*chatMemory{}
+	}
+	if pinned, ok := r.loadPinnedMemory(chat.ID); ok {
+		r.memoryIndex[chat.ID] = pinned
+		return pinned.index
+	}
 	root := sessionProjectRoot(session)
 	generation := store.Generation()
 	text := store.Instructions(root)
 	if chat.ID != "" {
-		if r.memoryIndex == nil {
-			r.memoryIndex = map[id.ID]*chatMemory{}
-		}
-		r.memoryIndex[chat.ID] = &chatMemory{index: text, known: store.Snapshot(root), generation: generation}
+		pinned := &chatMemory{index: text, known: store.Snapshot(root), generation: generation}
+		r.memoryIndex[chat.ID] = pinned
+		r.savePinnedMemory(chat.ID, pinned)
 	}
 	return text
 }
@@ -584,7 +591,13 @@ func (r *Runtime) MemoryChangeNotice(session domain.Session, chat domain.Chat) s
 	defer r.memoryMu.Unlock()
 	known, ok := r.memoryIndex[chat.ID]
 	if !ok {
-		return ""
+		if known, ok = r.loadPinnedMemory(chat.ID); !ok {
+			return ""
+		}
+		if r.memoryIndex == nil {
+			r.memoryIndex = map[id.ID]*chatMemory{}
+		}
+		r.memoryIndex[chat.ID] = known
 	}
 	generation := store.Generation()
 	if store.Watching() && generation == known.generation {
@@ -593,13 +606,17 @@ func (r *Runtime) MemoryChangeNotice(session domain.Session, chat domain.Chat) s
 	session.ProjectRoot = chat.WorkingDirectory(session)
 	now := store.Snapshot(sessionProjectRoot(session))
 	notice := store.ChangeNotice(known.known, now, string(chat.ID))
+	changed := !maps.Equal(known.known, now)
 	known.known, known.generation = now, generation
+	if changed {
+		r.savePinnedMemory(chat.ID, known)
+	}
 	return notice
 }
 
 // ForgetMemoryIndex drops a chat's kept memory index, so its next request
-// carries the current one. Compaction calls it: the request after a
-// compaction starts a new prompt anyway.
+// carries the current one. Compaction calls it, since the request after a
+// compaction starts a new prompt anyway, and so does deleting the chat.
 func (r *Runtime) ForgetMemoryIndex(chatID id.ID) {
 	if r == nil {
 		return
@@ -607,6 +624,7 @@ func (r *Runtime) ForgetMemoryIndex(chatID id.ID) {
 	r.memoryMu.Lock()
 	defer r.memoryMu.Unlock()
 	delete(r.memoryIndex, chatID)
+	r.deletePinnedMemory(chatID)
 }
 
 func CompactedHistoryMessage(summary string) provider.Message {

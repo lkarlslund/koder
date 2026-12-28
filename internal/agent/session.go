@@ -87,6 +87,7 @@ func (e *Engine) sessionRegistryConfig(defaults settings.NewSessionDefaults) ses
 			)
 		}
 		cfg.BeforeChatDelete = func(ctx context.Context, chatRecord domain.Chat) error {
+			e.ForgetMemoryIndex(chatRecord.ID)
 			return errors.Join(e.codex.DeleteChat(ctx, chatRecord), e.claude.DeleteChat(ctx, chatRecord))
 		}
 	}

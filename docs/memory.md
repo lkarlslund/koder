@@ -32,7 +32,9 @@ description, per scope. How full each scope is stays out of it, so a memory
 added elsewhere changes only its own line; the tool's `list` shows the
 counts. The index is read once per
 chat, and again after each compaction, and kept in between, so the chat's
-instructions do not change and the provider's prompt cache stays valid.
+instructions do not change and the provider's prompt cache stays valid. It is
+kept in the state store, so a restart does not change it either; what
+changed while Koder was down reaches the chat as a memory notification.
 
 When memory changes while a chat runs, because another chat used the memory
 tool or someone edited a file by hand, the chat is told before its next model
