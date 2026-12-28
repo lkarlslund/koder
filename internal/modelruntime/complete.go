@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net"
+	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -46,6 +48,9 @@ func (r *Runtime) CompleteModelRequest(ctx context.Context, session domain.Sessi
 	req.Model = model.SourceModelID
 	resp, streamed, cavemanJob, err := r.chatWithRetry(ctx, session, chat, client, out, req, assistantItem)
 	if err != nil {
+		if suggestion, ok := loadedModelSuggestion(ctx, client, model.SourceProviderID, req.Model, err); ok {
+			err = &chatpkg.ModelSuggestionError{Err: err, Suggestion: suggestion}
+		}
 		r.RecordLifecycle(session.ID, "model_request_failed", "", map[string]string{
 			"chat_id":          string(chat.ID),
 			"provider_id":      model.SourceProviderID,
@@ -170,13 +175,14 @@ func (r *Runtime) chatWithRetry(ctx context.Context, session domain.Session, cha
 		retryNumber := attempt + 1
 		delay := modelRetryDelay(attempt, err)
 		waiting := formatRetryStatus(reason, retryNumber)
+		suggestion, _ := loadedModelSuggestion(ctx, client, string(providerID), req.Model, err)
 		r.RecordLifecycle(sessionID, "model_retry", waiting, map[string]string{
 			"retry":       strconv.Itoa(retryNumber),
 			"retry_after": delay.String(),
 			"error":       err.Error(),
 		})
 		if out != nil {
-			out <- domain.Event{Kind: domain.EventKindStatus, Text: waiting, Meta: map[string]string{
+			evt := domain.Event{Kind: domain.EventKindStatus, Text: waiting, Meta: map[string]string{
 				domain.EventMetaRetry:        domain.EventRetryWaiting,
 				domain.EventMetaRetryAt:      time.Now().Add(delay).UTC().Format(time.RFC3339Nano),
 				domain.EventMetaRetryAttempt: strconv.Itoa(retryNumber),
@@ -188,6 +194,8 @@ func (r *Runtime) chatWithRetry(ctx context.Context, session domain.Session, cha
 				// is complete, so none ran for it.
 				domain.EventMetaRetryRestart: strconv.FormatBool(receivedStream),
 			}}
+			suggestion.AddToMeta(evt.Meta)
+			out <- evt
 		}
 		if waitErr := r.retryPause(ctx, delay, nil); waitErr != nil {
 			if errors.Is(waitErr, retrywait.ErrGaveUp) {
@@ -540,6 +548,38 @@ func modelRetryDelay(attempt int, err error) time.Duration {
 	delay = min(delay, maxRetryDelay)
 	jitter := 0.8 + 0.4*rand.Float64()
 	return time.Duration(float64(delay) * jitter)
+}
+
+// loadedModelLookupTimeout bounds asking a provider which models it has
+// loaded after a request failed, so a stuck server cannot hold up the error.
+const loadedModelLookupTimeout = 3 * time.Second
+
+// loadedModelSuggestion asks the provider which models it has loaded after a
+// request for requested failed because the model was unavailable. A
+// model-swapping server can refuse a request for an unloaded model, for
+// instance while another request keeps the loaded one busy, and switching to
+// a loaded model is then the way forward. It offers nothing when the provider
+// does not say what is loaded or has requested loaded.
+func loadedModelSuggestion(ctx context.Context, client *provider.Client, providerID, requested string, err error) (chatpkg.ModelSuggestion, bool) {
+	var apiErr *provider.APIError
+	if client == nil || !errors.As(err, &apiErr) || ctx.Err() != nil {
+		return chatpkg.ModelSuggestion{}, false
+	}
+	// Not found, conflict and unavailable are how such servers turn a
+	// model away; a rate limit or an oversized prompt is not about which
+	// model is loaded.
+	switch apiErr.StatusCode {
+	case http.StatusNotFound, http.StatusConflict, http.StatusServiceUnavailable:
+	default:
+		return chatpkg.ModelSuggestion{}, false
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, loadedModelLookupTimeout)
+	defer cancel()
+	loaded, lookupErr := client.LoadedModels(lookupCtx)
+	if lookupErr != nil || len(loaded) == 0 || slices.Contains(loaded, requested) {
+		return chatpkg.ModelSuggestion{}, false
+	}
+	return chatpkg.ModelSuggestion{ProviderID: providerID, Models: loaded}, true
 }
 
 // retryReason says why a failed model request is worth retrying, in words

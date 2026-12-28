@@ -554,10 +554,28 @@
         <div class="retry-banner-text">
           <div class="retry-banner-headline" x-text="retryHeadline()"></div>
           <div class="retry-banner-error text-truncate" x-show="activeRetry()?.error" :title="activeRetry()?.error" x-text="activeRetry()?.error"></div>
+          <div class="retry-banner-suggestion" x-show="suggestedModels().length" x-text="suggestedModelsNote()"></div>
         </div>
         <div class="retry-banner-actions">
+          <template x-for="model in suggestedModels()" :key="model.model_id">
+            <button type="button" class="btn btn-sm btn-outline-primary" data-use-loaded-model :title="'Switch this chat to ' + model.model_id + ' and continue'" @click="useSuggestedModel(model)" x-text="'Use ' + model.label"></button>
+          </template>
           <button type="button" class="btn btn-sm btn-primary" title="Retry the request now" @click="retryNow()">Try now</button>
           <button type="button" class="btn btn-sm btn-outline-secondary" title="Stop retrying and end the turn with the error" @click="giveUpRetry()">Cancel</button>
+        </div>
+      </div>
+      <div class="retry-banner retry-banner-failed mb-2" x-reveal="turnFailure()" role="status" data-turn-failure style="display: none;">
+        <i class="bi bi-exclamation-triangle retry-banner-icon" aria-hidden="true"></i>
+        <div class="retry-banner-text">
+          <div class="retry-banner-headline">The last turn failed</div>
+          <div class="retry-banner-error text-truncate" :title="turnFailure()" x-text="turnFailure()"></div>
+          <div class="retry-banner-suggestion" x-show="suggestedModels().length" x-text="suggestedModelsNote()"></div>
+        </div>
+        <div class="retry-banner-actions">
+          <template x-for="model in suggestedModels()" :key="model.model_id">
+            <button type="button" class="btn btn-sm btn-primary" data-use-loaded-model :title="'Switch this chat to ' + model.model_id + ' and continue'" @click="useSuggestedModel(model)" x-text="'Use ' + model.label"></button>
+          </template>
+          <button type="button" class="btn btn-sm" :class="suggestedModels().length ? 'btn-outline-secondary' : 'btn-primary'" title="Continue the turn with the chat's current model" @click="continueAfterFailure()">Continue</button>
         </div>
       </div>
       <div class="composer-queue mb-2" x-show="activeQueue().length > 0" style="display: none;">

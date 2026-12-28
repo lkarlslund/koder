@@ -2156,6 +2156,7 @@ type chatDelta struct {
 	Status            string                `json:"status,omitempty"`
 	StatusText        string                `json:"status_text,omitempty"`
 	Retry             *chat.RetryWait       `json:"retry"`
+	ModelSuggestion   *chat.ModelSuggestion `json:"model_suggestion"`
 	Active            bool                  `json:"active"`
 	ReplaceTimeline   bool                  `json:"replace_timeline,omitempty"`
 	Error             string                `json:"error,omitempty"`
@@ -2291,6 +2292,7 @@ func chatDeltaFromUpdate(update chat.Update) chatDelta {
 		Status:            string(snapshot.Status),
 		StatusText:        snapshot.StatusText,
 		Retry:             snapshot.Retry,
+		ModelSuggestion:   snapshot.ModelSuggestion,
 		Active:            snapshot.Active,
 		ReplaceTimeline:   update.ReplaceTimeline,
 	}

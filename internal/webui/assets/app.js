@@ -2374,6 +2374,7 @@ function timeoutLabel(value) {
           if (delta.status !== undefined) next.Status = delta.status;
           if (delta.status_text !== undefined) next.StatusText = delta.status_text;
           if (delta.retry !== undefined) next.Retry = delta.retry;
+          if (delta.model_suggestion !== undefined) next.ModelSuggestion = delta.model_suggestion;
           if (delta.active !== undefined) next.Active = delta.active;
           if (delta.replace_timeline || delta.ReplaceTimeline) {
             const timeline = Array.isArray(delta.timeline || delta.Timeline) ? (delta.timeline || delta.Timeline) : [];
@@ -2418,7 +2419,10 @@ function timeoutLabel(value) {
             this.state.snapshot = next;
             this.state.Snapshot = next;
           }
-          if (delta.error) { this.error = delta.error; this.showToast(delta.error); }
+          // A failed turn shows as a notice in the transcript and in the
+          // banner above the composer; other chat errors get a toast, for
+          // the chat on screen only.
+          if (delta.error && id === this.activeChatID() && String(delta.status || '').toLowerCase() !== 'error') this.showToast(delta.error);
           this.syncInterruptArmed();
           if (active) {
             this.afterTranscriptDOMUpdate(() => {
@@ -3875,6 +3879,57 @@ function timeoutLabel(value) {
           const attempt = retry.max ? 'attempt ' + retry.attempt + ' of ' + retry.max : 'attempt ' + retry.attempt;
           return (retry.reason || 'Request failed') + ' · ' + (left > 0 ? 'retrying in ' + activityDuration(left * 1000) : 'retrying') + ' (' + attempt + ')';
         },
+        // turnFailure is the error that ended the chat's last turn, while the
+        // chat waits for the person to say what next.
+        turnFailure() {
+          const snapshot = this.activeSnapshot();
+          const status = String(snapshot.Status || snapshot.status || '').toLowerCase();
+          if (snapshot.Active || status !== 'error') return '';
+          return String(snapshot.StatusText || snapshot.status_text || 'The request failed');
+        },
+        // suggestedModels are the models the provider had loaded when the
+        // chat's model request failed, offered as a way forward unless the
+        // chat already uses one of them.
+        suggestedModels() {
+          if (!this.activeRetry() && !this.turnFailure()) return [];
+          const suggestion = this.activeSnapshot().ModelSuggestion;
+          const models = Array.isArray(suggestion?.models) ? suggestion.models : [];
+          if (!models.length || models.includes(this.activeModel())) return [];
+          return models.slice(0, 3).map(id => ({provider_id: suggestion.provider_id, model_id: id, label: id.split('/').pop()}));
+        },
+        suggestedModelsNote() {
+          const models = this.suggestedModels();
+          if (!models.length) return '';
+          const provider = models[0].provider_id || 'The provider';
+          return provider + ' has ' + models.map(model => model.label).join(' and ') + ' loaded.';
+        },
+        async useSuggestedModel(model) {
+          try {
+            const retrying = !!this.activeRetry();
+            const result = await this.rpc('set_model', {provider_id: model.provider_id, model_id: model.model_id});
+            this.noteChatModelSet(result, model);
+            // The waiting request asks for the old model: end it, then go on
+            // with the new one.
+            if (retrying) await this.rpc('give_up_retry', {});
+            await this.rpc('continue', {});
+          } catch (err) {
+            this.showToast?.(String(err?.message || err));
+          }
+        },
+        // noteChatModelSet applies what set_model answered for the chat.
+        noteChatModelSet(result, model) {
+          const contextWindow = Number(result?.context_window || 0);
+          if (contextWindow > 0) {
+            this.state.context_window = contextWindow;
+            this.state.ContextWindow = contextWindow;
+          }
+          if (result?.model_info) {
+            this.state.model_info = result.model_info;
+            this.state.ModelInfo = result.model_info;
+          }
+          this.modelOptions = (this.modelOptions || []).map(item => Object.assign({}, item, {current: item.provider_id === model.provider_id && item.model_id === model.model_id}));
+        },
+        continueAfterFailure() { this.rpc('continue', {}).catch(err => this.showToast?.(String(err?.message || err))); },
         retryNow() { this.rpc('retry_now', {}).catch(err => this.showToast?.(String(err?.message || err))); },
         giveUpRetry() { this.rpc('give_up_retry', {}).catch(err => this.showToast?.(String(err?.message || err))); },
         statusText() { const snapshot = this.activeSnapshot(); return snapshot.StatusText || snapshot.status_text || snapshot.Status || 'idle'; },
@@ -6056,16 +6111,7 @@ function timeoutLabel(value) {
             return;
           }
           this.rpc('set_model', {provider_id: model.provider_id, model_id: model.model_id}).then(result => {
-            const contextWindow = Number(result?.context_window || 0);
-            if (contextWindow > 0) {
-              this.state.context_window = contextWindow;
-              this.state.ContextWindow = contextWindow;
-            }
-            if (result?.model_info) {
-              this.state.model_info = result.model_info;
-              this.state.ModelInfo = result.model_info;
-            }
-            this.modelOptions = (this.modelOptions || []).map(item => Object.assign({}, item, {current: item.provider_id === model.provider_id && item.model_id === model.model_id}));
+            this.noteChatModelSet(result, model);
             this.loadModelSettings(model.provider_id, model.model_id);
           }).catch(err => this.showToast(err.message));
         },

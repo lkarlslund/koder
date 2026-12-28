@@ -1063,8 +1063,13 @@ const (
 	// EventMetaRetryRestart is "true" when the failed attempt had streamed
 	// output, which the retry replaces.
 	EventMetaRetryRestart = "retry_restart"
-	EventRetryWaiting     = "waiting"
-	EventRetryResumed     = "resumed"
+	// EventMetaLoadedModels lists, one per line, the models the provider has
+	// loaded when a failed request asked for one it has not;
+	// EventMetaLoadedProvider names that provider.
+	EventMetaLoadedModels   = "loaded_models"
+	EventMetaLoadedProvider = "loaded_provider"
+	EventRetryWaiting       = "waiting"
+	EventRetryResumed       = "resumed"
 
 	// EventRefreshQueue asks chat runtimes to reload queued inputs from storage.
 	EventRefreshQueue = "queue"

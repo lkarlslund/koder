@@ -128,10 +128,13 @@ type Snapshot struct {
 	Status     Status
 	StatusText string
 	// Retry is set while a failed model request waits to be retried.
-	Retry      *RetryWait
-	Context    domain.ContextUsage
-	TokenUsage domain.Usage
-	Active     bool
+	Retry *RetryWait
+	// ModelSuggestion is set when the last model request failed asking for
+	// a model its provider had not loaded, and names the ones it had.
+	ModelSuggestion *ModelSuggestion
+	Context         domain.ContextUsage
+	TokenUsage      domain.Usage
+	Active          bool
 }
 
 // RetryWait describes the wait before a failed model request is retried.
@@ -176,8 +179,11 @@ type Chat struct {
 	statusText   string
 	// retry is the wait before a failed model request is retried, while
 	// there is one; retryGate lets a person cut it short or give up.
-	retry             *RetryWait
-	retryGate         retrywait.Gate
+	retry     *RetryWait
+	retryGate retrywait.Gate
+	// modelSuggestion names the models the provider had loaded when the
+	// last model request failed asking for another, until the next turn.
+	modelSuggestion   *ModelSuggestion
 	active            bool
 	cancel            context.CancelFunc
 	toolCancels       map[string]context.CancelFunc
@@ -1713,7 +1719,7 @@ func (r *Chat) snapshot(includeTimeline bool) Snapshot {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if r.state == nil {
-		return Snapshot{Session: r.session, Chat: r.chat, TimelineHasMore: !r.timelineLoaded || r.timelineHasOlder, TimelineLoadedAll: r.timelineLoaded && !r.timelineHasOlder, Turn: turnForStatus(r.status, r.active, r.cancelState), Status: r.status, StatusText: r.statusText, Retry: r.retryCopy(), TokenUsage: r.chat.TokenUsage.Normalized(), Active: r.active}
+		return Snapshot{Session: r.session, Chat: r.chat, TimelineHasMore: !r.timelineLoaded || r.timelineHasOlder, TimelineLoadedAll: r.timelineLoaded && !r.timelineHasOlder, Turn: turnForStatus(r.status, r.active, r.cancelState), Status: r.status, StatusText: r.statusText, Retry: r.retryCopy(), ModelSuggestion: r.modelSuggestion.clone(), TokenUsage: r.chat.TokenUsage.Normalized(), Active: r.active}
 	}
 	chatRecord := r.state.Chat()
 	pendingInputCalls := r.state.PendingUserInputCalls()
@@ -1730,6 +1736,7 @@ func (r *Chat) snapshot(includeTimeline bool) Snapshot {
 		Status:            r.status,
 		StatusText:        r.statusText,
 		Retry:             r.retryCopy(),
+		ModelSuggestion:   r.modelSuggestion.clone(),
 		Context:           r.state.CurrentContextSize(),
 		TokenUsage:        chatRecord.TokenUsage.Normalized(),
 		Active:            r.active,
@@ -3366,6 +3373,7 @@ func (r *Chat) handleStreamEventForTurn(turn uint64, evt domain.Event) {
 		r.running = nil
 	case domain.EventKindError:
 		r.status = StatusErrored
+		r.modelSuggestion = modelSuggestionFromError(evt.Err)
 		if evt.Err != nil {
 			r.statusText = evt.Err.Error()
 		} else {
@@ -3388,6 +3396,7 @@ func (r *Chat) handleStreamEventForTurn(turn uint64, evt domain.Event) {
 	case domain.EventKindStatus:
 		if retry, ok := retryWaitFromMeta(evt.Meta); ok {
 			r.retry = retry
+			r.modelSuggestion = modelSuggestionFromMeta(evt.Meta)
 			r.status = StatusWaitingLLM
 			r.statusText = evt.Text
 			if evt.Meta[domain.EventMetaRetryRestart] == "true" && r.state != nil {
@@ -3761,6 +3770,7 @@ func (r *Chat) maybeDispatchNext() {
 func (r *Chat) runItem(ctx context.Context, turn uint64, item domain.QueuedInput) {
 	r.mu.Lock()
 	r.turnSource = strings.TrimSpace(item.Source)
+	r.modelSuggestion = nil
 	note := r.queueNotes[item.ID]
 	ephemeralInstructions := r.queueInstructions[item.ID]
 	delete(r.queueNotes, item.ID)

@@ -355,6 +355,34 @@ type modelResponseItem struct {
 		Args   []string `json:"args"`
 		Preset string   `json:"preset"`
 	} `json:"status"`
+	// Loaded is how some model-swapping servers mark the models in memory;
+	// llama.cpp's router says it with Status.Value instead.
+	Loaded *bool `json:"loaded"`
+}
+
+// isLoaded reports whether the server says the model is in memory.
+func (item modelResponseItem) isLoaded() bool {
+	if item.Loaded != nil {
+		return *item.Loaded
+	}
+	return strings.EqualFold(strings.TrimSpace(item.Status.Value), "loaded")
+}
+
+// LoadedModels lists the models a model-swapping server has in memory, in the
+// order it lists them. It returns nil when the server does not say which
+// models are loaded, or has none loaded.
+func (c *Client) LoadedModels(ctx context.Context) ([]string, error) {
+	items, err := c.listModelItems(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var loaded []string
+	for _, item := range items {
+		if item.isLoaded() && strings.TrimSpace(item.ID) != "" {
+			loaded = append(loaded, strings.TrimSpace(item.ID))
+		}
+	}
+	return loaded, nil
 }
 
 // modelsResponse accepts the OpenAI list shape ({"data":[{"id"}]}) and the
