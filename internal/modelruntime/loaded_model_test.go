@@ -98,3 +98,12 @@ func TestNoSuggestionWhenTheRequestedModelIsLoaded(t *testing.T) {
 		server.Close()
 	}
 }
+
+// An error the server sends inside a stream it answered 200 is retried and
+// named as a server error, not as a dropped connection.
+func TestStreamErrorIsRetriedAsAServerError(t *testing.T) {
+	reason, retryable := retryReason(&provider.StreamError{Message: "cudaMalloc: CUDA error 2: out of memory"})
+	if !retryable || reason != "Server error" {
+		t.Fatalf("retryReason = %q, %v", reason, retryable)
+	}
+}

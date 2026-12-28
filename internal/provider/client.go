@@ -52,6 +52,19 @@ func (e *StreamInterruptedError) Error() string {
 
 func (e *StreamInterruptedError) Unwrap() error { return io.ErrUnexpectedEOF }
 
+// StreamError is a failure the server reported inside a stream it had
+// already answered 200, such as running out of GPU memory partway.
+type StreamError struct {
+	Message string
+}
+
+func (e *StreamError) Error() string {
+	if e == nil {
+		return ""
+	}
+	return "provider reported an error in the stream: " + e.Message
+}
+
 func (e *APIError) Error() string {
 	if e == nil {
 		return ""
@@ -414,6 +427,13 @@ type propsResponse struct {
 }
 
 type chatChunk struct {
+	// Error is set when the server reports a failure inside the stream,
+	// after it has already answered 200.
+	Error *struct {
+		Message string `json:"message"`
+		Type    string `json:"type"`
+		Code    any    `json:"code"`
+	} `json:"error"`
 	Choices []struct {
 		Delta struct {
 			Content          string        `json:"content"`
@@ -1477,6 +1497,18 @@ func (c *Client) StreamChatResponse(ctx context.Context, input ChatRequest, onEv
 				}
 				c.recordBodyFailure(http.MethodPost, req.URL.Path, requestBody, resp, "decode_sse_chunk", err, meta, capture.String())
 				return ChatResponse{}, fmt.Errorf("decode sse chunk: %w", err)
+			}
+			if chunk.Error != nil {
+				streamErr := &StreamError{Message: strings.TrimSpace(chunk.Error.Message)}
+				if streamErr.Message == "" {
+					streamErr.Message = textutil.Ellipsize(payload, 1024)
+				}
+				meta := map[string]string{
+					"phase":       "stream_error",
+					"chunk_count": strconv.Itoa(chunkCount),
+				}
+				recordTrace(streamErr.Error(), meta)
+				return ChatResponse{}, streamErr
 			}
 			chunkCount++
 			if firstResponseAt.IsZero() && chunkHasAssistantResponse(chunk) {

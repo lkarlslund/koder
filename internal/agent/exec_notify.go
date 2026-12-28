@@ -38,5 +38,12 @@ func (e *Engine) deliverBrowserIdleNotification(chat browserapi.Chat, text strin
 		slog.Warn("deliver browser idle notification", "chat_id", chat.ChatID, "error", err)
 		return
 	}
+	// The notice starts a turn, and after a failed turn that turn would
+	// send the request that just failed again. The chat waits for the
+	// person instead; the tabs stay open either way.
+	if rt.Snapshot().Status == chatpkg.StatusErrored {
+		slog.Info("skip browser idle notification after a failed turn", "chat_id", chat.ChatID)
+		return
+	}
 	rt.Enqueue(chatpkg.QueueItem{Kind: chatpkg.QueueKindSteer, Source: domain.UserMessageSourceMonitor, Text: text})
 }

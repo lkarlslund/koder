@@ -604,6 +604,13 @@ func retryReason(err error) (string, bool) {
 			return "", false
 		}
 	}
+	// A server can fail a request after answering 200, for instance by
+	// running out of GPU memory while other requests hold it; that can
+	// clear, so it is retried like a 5xx.
+	var streamErr *provider.StreamError
+	if errors.As(err, &streamErr) {
+		return "Server error", true
+	}
 	var interrupted *provider.StreamInterruptedError
 	var dnsErr *net.DNSError
 	var netErr net.Error

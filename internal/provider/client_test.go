@@ -2024,3 +2024,24 @@ func TestRetryAfterPrefersMilliseconds(t *testing.T) {
 		t.Fatalf("retry-after-ms 1500 = %s", got)
 	}
 }
+
+// quench6k reports running out of GPU memory as an error event after the
+// stream has started; the failure carries its message.
+func TestStreamChatResponseReportsErrorEventInStream(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null,\"index\":0}]}\n\n"))
+		_, _ = w.Write([]byte("data: {\"error\":{\"message\":\"images: allocating 81100800 device bytes: cudaMalloc: CUDA error 2: out of memory\"}}\n\n"))
+	}))
+	defer server.Close()
+
+	client, err := New("test", config.Provider{BaseURL: server.URL, Timeout: time.Second}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.StreamChatResponse(context.Background(), ChatRequest{Model: "test"}, nil)
+	var streamErr *StreamError
+	if !errors.As(err, &streamErr) || !strings.Contains(err.Error(), "CUDA error 2: out of memory") {
+		t.Fatalf("expected the stream's error message, got %v", err)
+	}
+}
