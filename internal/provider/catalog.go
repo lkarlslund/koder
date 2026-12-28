@@ -181,8 +181,11 @@ func acceptsTemplateKwargs(ctx context.Context, draft ConnectDraft, modelID stri
 	return previous
 }
 
-// probePromptProgress streams a one-token reply asking for prompt progress
-// and reports whether the server sent any.
+// probePromptProgress streams a one-token reply asking for prompt progress.
+// A server that accepts the request supports it: a one-word prompt can be too
+// short for a server to report progress on, as quench6k does not. Only a
+// rejection of return_progress counts as unsupported; any other failure, such
+// as a busy server, leaves it unknown for the first real request to find out.
 func probePromptProgress(ctx context.Context, draft ConnectDraft, modelID string, recorder *debugsrv.Recorder) (bool, bool) {
 	mode := config.NormalizePromptProgressMode(draft.PromptProgressMode)
 	if mode == "disabled" {
@@ -205,8 +208,15 @@ func probePromptProgress(ctx context.Context, draft ConnectDraft, modelID string
 			"return_progress": true,
 		},
 	}
-	resp, err := client.StreamChatResponse(ctx, req, nil)
-	return true, err == nil && resp.PromptProgressSeen
+	_, err = client.StreamChatResponse(ctx, req, nil)
+	switch {
+	case err == nil:
+		return true, true
+	case ShouldRetryWithoutPromptProgress(err):
+		return true, false
+	default:
+		return false, false
+	}
 }
 
 // selectedProbeModel is the requested model when the server lists it, or

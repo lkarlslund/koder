@@ -2,6 +2,7 @@ package provider
 
 import (
 	"strings"
+	"time"
 
 	"github.com/lkarlslund/koder/internal/config"
 	"github.com/lkarlslund/koder/internal/modeloverlay"
@@ -148,7 +149,8 @@ func PromptProgressEnabled(cfg config.Provider) bool {
 }
 
 func PromptProgressProbePending(cfg config.Provider) bool {
-	return config.NormalizePromptProgressMode(cfg.PromptProgressMode) == "auto" && !config.PromptProgressObservationValid(cfg)
+	return config.NormalizePromptProgressMode(cfg.PromptProgressMode) == "auto" &&
+		(!config.PromptProgressObservationValid(cfg) || config.PromptProgressRecheckDue(cfg, time.Now()))
 }
 
 func PromptProgressRequested(cfg config.Provider) bool {

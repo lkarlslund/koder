@@ -793,3 +793,29 @@ func TestLoadKeepsAHiddenChromeWindow(t *testing.T) {
 		t.Fatal("a hidden Chrome window came back visible after a save and load")
 	}
 }
+
+// The time a provider was checked for prompt progress has to survive a save
+// and load, or the result is thrown away and the check runs again.
+func TestPromptProgressObservationSurvivesSaveAndLoad(t *testing.T) {
+	temp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", temp)
+	t.Setenv("XDG_STATE_HOME", temp)
+	t.Setenv("XDG_CACHE_HOME", temp)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkedAt := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	cfg.Providers["local"] = WithPromptProgressObservation(Provider{Kind: "openai-compatible", BaseURL: "http://local.example/v1", PromptProgressMode: "auto"}, true, checkedAt)
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := loaded.Providers["local"]
+	if !PromptProgressObservationValid(got) || !got.PromptProgressSupported || !got.PromptProgressCheckedAt.Equal(checkedAt) {
+		t.Fatalf("observation lost on save and load: probed=%v supported=%v checked=%v", got.PromptProgressProbed, got.PromptProgressSupported, got.PromptProgressCheckedAt)
+	}
+}

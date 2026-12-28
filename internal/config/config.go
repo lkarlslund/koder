@@ -241,7 +241,8 @@ type Provider struct {
 	PromptProgressMode      string            `toml:"prompt_progress_mode"`
 	PromptProgressProbed    bool              `toml:"prompt_progress_probed"`
 	PromptProgressSupported bool              `toml:"prompt_progress_supported"`
-	PromptProgressCheckedAt time.Time         `toml:"prompt_progress_checked_at,omitempty"`
+	// Not omitempty: go-toml leaves out every time.Time tagged so, set or not.
+	PromptProgressCheckedAt time.Time         `toml:"prompt_progress_checked_at"`
 	PromptProgressTarget    string            `toml:"prompt_progress_target,omitempty"`
 	Features                *ProviderFeatures `toml:"features,omitempty"`
 }
@@ -1058,6 +1059,17 @@ func PromptProgressObservationValid(provider Provider) bool {
 	return provider.PromptProgressProbed &&
 		!provider.PromptProgressCheckedAt.IsZero() &&
 		provider.PromptProgressTarget == PromptProgressObservationTarget(provider)
+}
+
+// promptProgressRecheckAfter is how long a server's rejection of prompt
+// progress stands before Koder asks again: servers gain support.
+const promptProgressRecheckAfter = 7 * 24 * time.Hour
+
+// PromptProgressRecheckDue reports whether a recorded rejection of prompt
+// progress is old enough to ask the server again.
+func PromptProgressRecheckDue(provider Provider, now time.Time) bool {
+	return PromptProgressObservationValid(provider) && !provider.PromptProgressSupported &&
+		now.Sub(provider.PromptProgressCheckedAt) >= promptProgressRecheckAfter
 }
 
 func WithPromptProgressObservation(provider Provider, supported bool, checkedAt time.Time) Provider {

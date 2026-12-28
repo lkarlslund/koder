@@ -61,9 +61,10 @@ func TestProbeFindsChatTemplateArguments(t *testing.T) {
 		if result.Features.TemplateKwargs != accepts || result.Transport != want {
 			t.Fatalf("accepts=%v: kwargs=%v transport=%q", accepts, result.Features.TemplateKwargs, result.Transport)
 		}
-		// A stream without progress chunks does not count as prompt progress.
-		if result.PromptProgressSupported {
-			t.Fatalf("accepts=%v: prompt progress reported without progress chunks", accepts)
+		// A server that takes return_progress supports it, even when a
+		// one-word prompt is too short to report progress on.
+		if !result.PromptProgressProbed || !result.PromptProgressSupported {
+			t.Fatalf("accepts=%v: prompt progress probed=%v supported=%v, want supported", accepts, result.PromptProgressProbed, result.PromptProgressSupported)
 		}
 	}
 }
@@ -296,5 +297,23 @@ func TestClientStillSupportsConfigFromDraft(t *testing.T) {
 	}
 	if transport.ResponseHeaderTimeout != 10*time.Minute {
 		t.Fatalf("unexpected response header timeout: %v", transport.ResponseHeaderTimeout)
+	}
+}
+
+// A recorded rejection of prompt progress stands for a week; then Koder asks
+// the server again, since servers gain support.
+func TestPromptProgressRejectionIsRecheckedAfterAWeek(t *testing.T) {
+	base := config.Provider{Kind: "openai-compatible", BaseURL: "http://local.example/v1", PromptProgressMode: "auto"}
+	recent := config.WithPromptProgressObservation(base, false, time.Now().Add(-time.Hour))
+	if PromptProgressRequested(recent) {
+		t.Fatal("a rejection from an hour ago was asked about again")
+	}
+	old := config.WithPromptProgressObservation(base, false, time.Now().Add(-8*24*time.Hour))
+	if !PromptProgressRequested(old) {
+		t.Fatal("a rejection from eight days ago was not asked about again")
+	}
+	supported := config.WithPromptProgressObservation(base, true, time.Now().Add(-30*24*time.Hour))
+	if !PromptProgressRequested(supported) || PromptProgressProbePending(supported) {
+		t.Fatal("support found a month ago should simply be used")
 	}
 }

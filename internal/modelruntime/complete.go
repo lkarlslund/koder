@@ -494,7 +494,7 @@ func (r *Runtime) setPromptProgressSupport(providerID id.ID, supported bool) {
 	if observed, exists := r.promptProgress[id]; exists && config.PromptProgressObservationTarget(observed) == config.PromptProgressObservationTarget(providerCfg) {
 		providerCfg = observed
 	}
-	if config.PromptProgressObservationValid(providerCfg) && providerCfg.PromptProgressSupported == supported {
+	if config.PromptProgressObservationValid(providerCfg) && providerCfg.PromptProgressSupported == supported && !config.PromptProgressRecheckDue(providerCfg, time.Now()) {
 		return
 	}
 	providerCfg = config.WithPromptProgressObservation(providerCfg, supported, time.Now())
