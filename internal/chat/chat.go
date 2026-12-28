@@ -156,6 +156,9 @@ type Update struct {
 	StatusChanged     bool
 	ContextChanged    bool
 	ApprovalsChanged  bool
+	// UsageChanged reports new token usage. A subscriber that merges updates
+	// keeps it when the usage event itself is folded away.
+	UsageChanged bool
 }
 
 type Chat struct {
@@ -4021,6 +4024,7 @@ func (r *Chat) snapshotUpdateFlags(event *domain.Event, transcriptChanged, queue
 		StatusChanged:     statusChanged,
 		ContextChanged:    contextChanged,
 		ApprovalsChanged:  approvalsChanged,
+		UsageChanged:      event != nil && event.Kind == domain.EventKindUsage,
 	}
 }
 

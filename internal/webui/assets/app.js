@@ -2413,7 +2413,15 @@ function timeoutLabel(value) {
             const existingID = existing.id || existing.ID || '';
             return existingID === id;
           });
-          if (idx >= 0) out[idx] = item; else out.push(item);
+          if (idx >= 0) {
+            out[idx] = item;
+            return out;
+          }
+          // Updates can arrive in the order items last changed rather than the
+          // order they were created, so a new item goes where its seq puts it.
+          const seq = Number(item.seq || item.Seq || 0);
+          const after = seq > 0 ? out.findIndex(existing => Number(existing.seq || existing.Seq || 0) > seq) : -1;
+          if (after >= 0) out.splice(after, 0, item); else out.push(item);
           return out;
         },
         patchTimelineItemAppend(timeline, chatID, append) {

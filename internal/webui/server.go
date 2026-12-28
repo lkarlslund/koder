@@ -2308,7 +2308,7 @@ func chatDeltaFromUpdate(update chat.Update) chatDelta {
 	if update.ContextChanged {
 		delta.Context = snapshot.Context
 	}
-	if update.Event != nil && update.Event.Kind == domain.EventKindUsage {
+	if update.UsageChanged || (update.Event != nil && update.Event.Kind == domain.EventKindUsage) {
 		delta.TokenUsage = snapshot.TokenUsage
 	}
 	if snapshot.ExecProcesses != nil {

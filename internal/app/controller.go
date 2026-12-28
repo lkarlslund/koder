@@ -1355,11 +1355,14 @@ func (c *Controller) SubscribeSelection(ctx context.Context, selection Selection
 			execEvents, execUnsub = manager.Subscribe(selection.ChatID)
 		}
 	}
-	out := make(chan Event, 64)
+	queue := newSelectionQueue()
+	out := make(chan Event)
 	done := make(chan struct{})
 	var unsubOnce sync.Once
+	// The session's events go into the queue without waiting on the reader,
+	// and from there to the reader as fast as it takes them.
 	go func() {
-		defer close(out)
+		defer queue.close()
 		for {
 			select {
 			case event, ok := <-sessionEvents:
@@ -1367,22 +1370,33 @@ func (c *Controller) SubscribeSelection(ctx context.Context, selection Selection
 					return
 				}
 				if converted, ok := c.eventForSelectedSession(event, selection.ChatID); ok {
-					select {
-					case out <- converted:
-					default:
-					}
+					queue.put(converted)
 				}
 			case _, ok := <-execEvents:
 				if !ok {
 					execEvents = nil
 					continue
 				}
-				if converted, ok := c.eventForSelectedExec(ctx, owner, selection); ok {
-					select {
-					case out <- converted:
-					default:
-					}
+				queue.put(Event{Type: execProcessesChanged})
+			case <-done:
+				return
+			}
+		}
+	}()
+	go func() {
+		defer close(out)
+		for {
+			event, ok := queue.next(done)
+			if !ok {
+				return
+			}
+			if event.Type == execProcessesChanged {
+				if event, ok = c.eventForSelectedExec(ctx, owner, selection); !ok {
+					continue
 				}
+			}
+			select {
+			case out <- event:
 			case <-done:
 				return
 			}
