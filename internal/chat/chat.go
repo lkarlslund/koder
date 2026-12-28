@@ -3518,9 +3518,24 @@ func promptProgressStatusText(meta map[string]string) (string, bool) {
 		if percent > 100 {
 			percent = 100
 		}
-		return fmt.Sprintf("%s %d%%", prefix, percent), true
+		return fmt.Sprintf("%s %d%% · %s of %s tokens", prefix, percent, compactTokenCount(processed), compactTokenCount(total)), true
 	}
 	return prefix, true
+}
+
+// compactTokenCount writes a token count the way a status line wants it:
+// 950, 12.4K, 395K, 1.2M.
+func compactTokenCount(n int) string {
+	switch {
+	case n < 1000:
+		return strconv.Itoa(n)
+	case n < 10_000:
+		return strconv.FormatFloat(float64(n)/1000, 'f', 1, 64) + "K"
+	case n < 1_000_000:
+		return strconv.Itoa(n/1000) + "K"
+	default:
+		return strconv.FormatFloat(float64(n)/1_000_000, 'f', 1, 64) + "M"
+	}
 }
 
 func compactionStatusText(evt domain.Event) (string, bool) {

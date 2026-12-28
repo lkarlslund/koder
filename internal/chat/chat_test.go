@@ -3154,7 +3154,7 @@ func TestRuntimeShowsPromptProgressAsPreprocessingStatus(t *testing.T) {
 			if update.Status != StatusWaitingLLM {
 				t.Fatalf("status = %q", update.Status)
 			}
-			if update.StatusText != "LLM preprocessing 4%" {
+			if update.StatusText != "LLM preprocessing 4% · 4 of 100 tokens" {
 				t.Fatalf("status text = %q", update.StatusText)
 			}
 			return
@@ -3193,7 +3193,7 @@ func TestRuntimeShowsCompactionPromptProgressStatus(t *testing.T) {
 			if update.Status != StatusWaitingLLM {
 				t.Fatalf("status = %q", update.Status)
 			}
-			if update.StatusText != "Compaction pre-processing 4%" {
+			if update.StatusText != "Compaction pre-processing 4% · 4 of 100 tokens" {
 				t.Fatalf("status text = %q", update.StatusText)
 			}
 			return
@@ -3267,7 +3267,7 @@ func TestRuntimeShowsCavemanPromptProgressStatus(t *testing.T) {
 			if update.Status != StatusWaitingLLM {
 				t.Fatalf("status = %q", update.Status)
 			}
-			if update.StatusText != "Caveman pre-processing 4%" {
+			if update.StatusText != "Caveman pre-processing 4% · 4 of 100 tokens" {
 				t.Fatalf("status text = %q", update.StatusText)
 			}
 			return
@@ -4625,6 +4625,14 @@ func TestQueuedNotificationsKeepTheirSource(t *testing.T) {
 		}
 		if got := domain.UserMessageSourceForQueuedInput(queued); got != source {
 			t.Fatalf("%s comes back as source %q", source, got)
+		}
+	}
+}
+
+func TestCompactTokenCount(t *testing.T) {
+	for n, want := range map[int]string{0: "0", 950: "950", 1000: "1.0K", 12_400: "12K", 204_800: "204K", 395_588: "395K", 1_234_567: "1.2M"} {
+		if got := compactTokenCount(n); got != want {
+			t.Errorf("compactTokenCount(%d) = %q, want %q", n, got, want)
 		}
 	}
 }
