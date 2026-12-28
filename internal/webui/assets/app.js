@@ -393,6 +393,7 @@
     const timelinePageSize = 30;
     const timelineMemoryWindowSize = 120;
     const timelineCachedChatLimit = 12;
+    let modelWaitLastLabel = 'Waiting for the model';
     const timelineStore = new Map();
     function renderMarkdown(text, options = {}) {
       const source = options.deferDiagrams ? deferStreamingDiagrams(text) : String(text || '');
@@ -3762,9 +3763,13 @@ function timeoutLabel(value) {
           if (!(snapshot.Active || snapshot.active) || this.activeRetry()) return false;
           return String(snapshot.Status || snapshot.status || '') === 'waiting_llm';
         },
+        // The line keeps its last label while it folds away, rather than
+        // showing whatever the chat moved on to, such as a running tool.
         modelWaitLabel() {
+          if (!this.modelWaitVisible()) return modelWaitLastLabel;
           const text = String(this.activeSnapshot().StatusText || this.activeSnapshot().status_text || '').trim();
-          return text && text !== 'waiting_llm' ? text : 'Waiting for the model';
+          modelWaitLastLabel = text && text !== 'waiting_llm' ? text : 'Waiting for the model';
+          return modelWaitLastLabel;
         },
         modelWaitPercent() {
           const match = /(\d{1,3})%/.exec(this.modelWaitLabel());

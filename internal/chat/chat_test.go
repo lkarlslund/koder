@@ -3334,8 +3334,10 @@ func TestRuntimeShowsStreamedToolCallDeltaStatus(t *testing.T) {
 			if update.Event == nil || update.Event.Kind != domain.EventKindToolCallDelta {
 				continue
 			}
-			if update.Status != StatusWaitingLLM {
-				t.Fatalf("status = %q", update.Status)
+			// The model is still writing its response, so the chat is not
+			// waiting for it.
+			if update.Status != StatusStreamingResponse {
+				t.Fatalf("status = %q, want %q", update.Status, StatusStreamingResponse)
 			}
 			if update.StatusText != "Receiving FileEdit tool call (1.5 KB arguments)" {
 				t.Fatalf("status text = %q", update.StatusText)

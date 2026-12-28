@@ -3317,7 +3317,8 @@ func (r *Chat) handleStreamEventForTurn(turn uint64, evt domain.Event) {
 		r.status = StatusRunningTools
 		r.statusText = runningToolStatusText(evt.Tool, evt.Text)
 	case domain.EventKindToolCallDelta:
-		r.status = StatusWaitingLLM
+		// The model is still streaming its response; it is writing a call.
+		r.status = StatusStreamingResponse
 		r.statusText = toolCallDeltaStatusText(evt)
 	case domain.EventKindToolResult:
 		if strings.TrimSpace(evt.ToolCallID) != "" {
