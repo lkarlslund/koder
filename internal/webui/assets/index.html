@@ -1258,9 +1258,12 @@
       </div>
       <div class="session-results">
       <template x-if="sessionLoading">
-        <div class="list-group-item text-secondary"><span class="spinner-border spinner-border-sm me-2"></span>Loading sessions</div>
+        <div class="list-group-item text-secondary px-3 py-2"><span class="spinner-border spinner-border-sm me-2"></span>Loading sessions</div>
       </template>
-      <template x-if="!sessionLoading && visibleSessionCount() === 0">
+      <template x-if="!sessionLoading && sessionLoadError">
+        <div class="list-group-item text-danger px-3 py-2" data-session-load-error><i class="bi bi-exclamation-triangle me-2"></i><span x-text="'Could not load sessions: ' + sessionLoadError"></span></div>
+      </template>
+      <template x-if="!sessionLoading && !sessionLoadError && visibleSessionCount() === 0">
         <div class="list-group-item text-secondary" x-text="sessionSearchQuery.trim() ? 'No matching sessions or chats' : 'No sessions match these filters'"></div>
       </template>
       <div class="session-list list-group list-group-flush" x-show="sessionPickerRows().length > 0">

@@ -1515,7 +1515,7 @@ function timeoutLabel(value) {
         showModels: false, modelLoading: false, modelQuery: '', modelOptions: [], modelPickerTarget: null, modelSettingsDraft: null, modelSettingsSaving: false, modelSettingsStatus: '', modelSettingsStatusKind: 'secondary',
 		showSettings: false, settingsLoading: false, settingsSaving: false, settingsTab: 'overview', settings: null, settingsBaselineJSON: '', settingsStatus: '', settingsStatusKind: 'secondary', settingsHealth: {issue_count: 0, needs_setup: false, issues: []}, showBrowserEditor: false, searchExpanded: '', searchTests: {}, searchDragID: '', showCodexEditor: false, showClaudeEditor: false, showObservability: false,
 		showPhoneBinding: false, phoneBinding: null, phoneBindingLoading: false, phoneBindingError: '', voiceDevices: [], voiceDevicesLoading: false, voiceDevicesError: '',
-        showSessions: false, sessionTypeFilters: {sessions: true, chats: true, voice: true}, sessionStatusFilters: {active: true, starred: false, archived: false}, sessionSearchQuery: '', sessionSearchIDs: null, sessionSearchTimer: null, sessionSearchSeq: 0, sessionSearching: false, showSessionEditor: false, sessionEditorMode: 'create', sessionLoading: false, quickChatCreating: false, showQuickPromotion: false, quickPromotion: {sessionID: '', mode: 'move_to_new_folder', projectRoot: '', discardGeneratedFiles: false, busy: false, error: ''}, folderPicker: {open: false, target: '', path: '', parent: '', folders: [], loading: false, error: ''}, hydratingSession: {active: false, id: '', title: '', error: ''}, switchingChat: {active: false, id: '', title: '', startedAt: 0}, sessionState: {project_root: '', sessions: [], quick_chats: []}, sessionDraft: {id: '', title: '', projectRoot: '', createProjectRoot: false, missingProjectRoot: '', error: ''},
+        showSessions: false, sessionTypeFilters: {sessions: true, chats: true, voice: true}, sessionStatusFilters: {active: true, starred: false, archived: false}, sessionSearchQuery: '', sessionSearchIDs: null, sessionSearchTimer: null, sessionSearchSeq: 0, sessionSearching: false, showSessionEditor: false, sessionEditorMode: 'create', sessionLoading: false, sessionLoadSeq: 0, sessionLoadError: '', quickChatCreating: false, showQuickPromotion: false, quickPromotion: {sessionID: '', mode: 'move_to_new_folder', projectRoot: '', discardGeneratedFiles: false, busy: false, error: ''}, folderPicker: {open: false, target: '', path: '', parent: '', folders: [], loading: false, error: ''}, hydratingSession: {active: false, id: '', title: '', error: ''}, switchingChat: {active: false, id: '', title: '', startedAt: 0}, sessionState: {project_root: '', sessions: [], quick_chats: []}, sessionDraft: {id: '', title: '', projectRoot: '', createProjectRoot: false, missingProjectRoot: '', error: ''},
         confirmationDialog: {open: false, title: '', message: '', confirmLabel: 'Confirm', danger: false}, confirmationResolver: null,
 		memoryState: null, memoryEditor: null, memoryStatus: '', providerState: {providers: [], drafts: {}}, showProviderEditor: false, providerDraft: null, providerProbe: null, providerNameEdited: false, providerReprobing: {}, providerModelOptions: [], providerStatus: '', providerStatusKind: 'secondary', providerTesting: false, providerSaving: false,
 		showModelDetails: false, modelDetails: null, settingsModelQuery: '', showModelConfigEditor: false, modelConfigDraft: null, modelConfigExtraBodyOpen: false, modelConfigStatus: '', modelConfigStatusKind: 'secondary',
@@ -6269,16 +6269,21 @@ function timeoutLabel(value) {
             return this.refreshModelOptions();
           }).catch(err => { this.modelSettingsStatus = err.message; this.modelSettingsStatusKind = 'danger'; }).finally(() => { this.modelSettingsSaving = false; });
         },
+        // The picker lists only what the server returns for this opening, as
+        // the settings and model dialogs do, so every browser shows the same
+        // sessions however long its page has been open.
         openSessionDialog() {
           this.showSessions = true; this.closeSessionEditor();
+          this.sessionState = this.normalizeSessionState({project_root: this.sessionState.project_root});
           this.reportClientStateSoon();
           this.refreshSessionSelector();
         },
-        closeSessionDialog() { this.showSessions = false; this.closeSessionEditor(); this.reportClientStateSoon(); },
+        closeSessionDialog() { this.showSessions = false; this.closeSessionEditor(); this.sessionLoadSeq++; this.sessionLoading = false; this.reportClientStateSoon(); },
         refreshSessionSelector() {
-          if (this.sessionLoading) return Promise.resolve();
-          this.sessionLoading = true;
+          const seq = ++this.sessionLoadSeq;
+          this.sessionLoading = true; this.sessionLoadError = '';
           return this.rpc('list_sessions', {}).then(result => {
+            if (seq !== this.sessionLoadSeq) return;
             this.sessionState = this.normalizeSessionState(result);
             this.applyScheduledJobs(result?.scheduled_jobs);
             this.applyRunningProcesses(result?.running_processes);
@@ -6289,7 +6294,9 @@ function timeoutLabel(value) {
             this.state.project_root = this.sessionState.project_root || this.state.project_root || '';
             this.state.ProjectRoot = this.state.project_root;
             if (this.sessionSearchQuery.trim()) this.scheduleSessionSearch(true);
-          }).catch(err => this.showToast(err.message)).finally(() => { this.sessionLoading = false; });
+          }).catch(err => {
+            if (seq === this.sessionLoadSeq) this.sessionLoadError = err.message;
+          }).finally(() => { if (seq === this.sessionLoadSeq) this.sessionLoading = false; });
         },
         loadWelcomeSessions() { return this.refreshSessionSelector(); },
         applyScheduledJobs(counts) {
