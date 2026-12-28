@@ -942,8 +942,10 @@ func (e *Engine) compactChat(ctx context.Context, session domain.Session, rt *ch
 		return err
 	}
 	// The next request starts a new prompt, so it can carry the current
-	// memory index instead of the one kept since the chat started.
+	// memory index and MCP tools instead of the ones kept since the chat
+	// started.
 	e.ForgetMemoryIndex(chat.ID)
+	e.toolsRuntime.ForgetToolDefinitions(chat.ID)
 	emit(out, domain.Event{Kind: domain.EventKindStatus, Text: "Session compacted", Item: compactionItem, Meta: map[string]string{"refresh": "details", "compaction": "completed"}})
 	return nil
 }

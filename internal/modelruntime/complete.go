@@ -30,8 +30,30 @@ func (r *Runtime) BeginModelTurn(ctx context.Context, sessionID, chatID id.ID, s
 	if err := r.awaitOutstandingCaveman(ctx, chatID, out); err != nil {
 		return err
 	}
+	r.awaitMCPDiscovery(ctx, out)
 	r.RecordLifecycle(sessionID, "model_turn_started", "", map[string]string{"step": strconv.Itoa(step)})
 	return nil
+}
+
+// mcpDiscoveryWait bounds how long a model request waits at startup for the
+// MCP servers to connect; a server that is down then just goes without.
+const mcpDiscoveryWait = 30 * time.Second
+
+// awaitMCPDiscovery holds a model request back until Koder's first
+// connection to its MCP servers has finished. A chat resumed at startup
+// would otherwise send a tool list without the MCP tools, then a different
+// one once they connect, and the provider would process the whole
+// conversation again.
+func (r *Runtime) awaitMCPDiscovery(ctx context.Context, out chan<- domain.Event) {
+	if r.mcp == nil || r.mcp.Discovered() {
+		return
+	}
+	if out != nil {
+		out <- domain.Event{Kind: domain.EventKindStatus, Text: "Waiting for MCP servers to connect"}
+	}
+	if !r.mcp.WaitDiscovery(ctx, mcpDiscoveryWait) && ctx.Err() == nil {
+		slog.Warn("model request going ahead before MCP servers finished connecting", "waited", mcpDiscoveryWait)
+	}
 }
 
 func (r *Runtime) CompleteModelRequest(ctx context.Context, session domain.Session, chat domain.Chat, client *provider.Client, out chan<- domain.Event, req provider.ChatRequest, assistantItem domain.TimelineItem) (chatpkg.ModelResponse, error) {

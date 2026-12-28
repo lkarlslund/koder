@@ -54,6 +54,8 @@ type Runtime struct {
 	voiceSessions    sessiontool.Control
 	phoneDevice      phonedevice.Control
 	cron             crontool.Control
+	mcpPinsMu        sync.Mutex
+	mcpPins          map[id.ID]pinnedMCPTools
 }
 
 type Config struct {
@@ -288,9 +290,18 @@ func (r *Runtime) Definitions(session domain.Session, chat domain.Chat) []provid
 	}
 	if r.toolEnabled(session, domain.ToolKindMCP) && chatrole.AllowsTool(chat.WorkflowRole, domain.ToolKindMCP) {
 		local := defs
+		key := mcpPinKey(local, r.mcp.ConfigFingerprint())
+		if pinned, ok := r.pinnedMCP(chat.ID, key); ok {
+			return append(slices.Clip(local), pinned...)
+		}
 		deferred := r.mcp.DeferredTools(local)
-		defs = append(slices.Clip(local), r.mcp.LoadedToolDefinitions(local)...)
-		defs = append(defs, toolsearchtool.Definitions(deferred)...)
+		mcpDefs := append(r.mcp.LoadedToolDefinitions(local), toolsearchtool.Definitions(deferred)...)
+		// Keep them only once the servers have had their first chance to
+		// connect; before that the list is still filling in.
+		if r.mcp.Discovered() {
+			r.pinMCP(chat.ID, key, mcpDefs)
+		}
+		defs = append(slices.Clip(local), mcpDefs...)
 	}
 	return defs
 }

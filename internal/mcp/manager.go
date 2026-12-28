@@ -129,6 +129,11 @@ type Manager struct {
 	refreshDirty map[refreshRequest]bool
 	config       map[string]config.MCPServer
 	state        map[string]*serverState
+	// discovery is closed once the first connection to the servers has
+	// finished; nil when none was started. See BeginDiscovery.
+	discovery chan struct{}
+	// fingerprint identifies config; see ConfigFingerprint.
+	fingerprint string
 }
 
 type serverState struct {
@@ -182,6 +187,7 @@ func (m *Manager) LoadConfig(cfgs map[string]config.MCPServer) error {
 		}
 	}
 	m.config = next
+	m.fingerprint = configFingerprint(next)
 	m.state = make(map[string]*serverState, len(next))
 	for id, cfg := range next {
 		status := ServerStatusDisconnected

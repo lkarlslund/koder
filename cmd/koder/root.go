@@ -131,7 +131,9 @@ func runKoder(ctx context.Context, mode app.StartupMode, serveOpts serveConfig) 
 		return err
 	}
 
+	discovered := mcpManager.BeginDiscovery()
 	go func() {
+		defer discovered()
 		_ = mcpManager.ConnectAll(context.Background())
 	}()
 

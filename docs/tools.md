@@ -107,6 +107,20 @@ An action resource builds its action enum dynamically from the operations that
 survive those checks. This preserves narrow execution-chat policy without
 creating separate model-facing names.
 
+The tool list sits ahead of the conversation in the prompt, so when it changes
+the provider processes the whole conversation again. MCP tools therefore stay
+fixed for a chat:
+
+- At startup, model requests wait (up to 30 seconds, with a "Waiting for MCP
+  servers to connect" status) until Koder's first connection to its MCP servers
+  has finished, so a chat resumed by the restart does not send a list without
+  them and then one with them.
+- A chat keeps the MCP tools it was first given until its next compaction,
+  while servers disconnect and reconnect, including the reload every settings
+  save does. A changed MCP configuration, or a change to the chat's local
+  tools, gives the chat the current list at once. A kept tool whose server has
+  gone fails when called.
+
 Codex and Claude Code receive the same canonical Koder planning, chat,
 presentation, and phone resources: Codex as dynamic tools, Claude Code as an MCP
 server named `koder` that Koder hosts over the CLI's own stdio. Their native
@@ -199,6 +213,8 @@ invite the agent to close tabs it has finished with; they never close tabs
 automatically. A busy tab operation defers the notice. Closing the last owned
 tab, chat cleanup, or browser shutdown cancels pending reminders. Notices use
 the existing monitor notification queue, rather than per-turn prompt injection.
+A chat whose last turn failed gets no reminder: it would start a turn that only
+sends the failing request again.
 
 ## Exec inventory and resource usage
 
