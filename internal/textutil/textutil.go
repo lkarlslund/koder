@@ -62,3 +62,21 @@ func FormatBytes(size int) string {
 		return fmt.Sprintf("%.1f MB", float64(size)/(unit*unit))
 	}
 }
+
+// ElideMiddle keeps the start and the longer end of text when it is longer
+// than limit bytes, and puts note(omitted bytes) between them. It does not
+// split a UTF-8 sequence. It reports whether it left anything out.
+func ElideMiddle(text string, limit int, note func(omitted int) string) (string, bool) {
+	if len(text) <= limit {
+		return text, false
+	}
+	head := limit / 4
+	tailStart := len(text) - (limit - head)
+	for head > 0 && !utf8.RuneStart(text[head]) {
+		head--
+	}
+	for tailStart < len(text) && !utf8.RuneStart(text[tailStart]) {
+		tailStart++
+	}
+	return text[:head] + note(tailStart-head) + text[tailStart:], true
+}

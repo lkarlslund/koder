@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"unicode/utf8"
 
 	"github.com/lkarlslund/koder/internal/domain"
 	"github.com/lkarlslund/koder/internal/textutil"
@@ -140,18 +139,7 @@ func trimJSONStrings(value any) (any, bool) {
 // trimToolText keeps the start and the longer end of text, where a command's
 // result usually is.
 func trimToolText(text string) (string, bool) {
-	if len(text) <= browserToolTextLimit {
-		return text, false
-	}
-	head := browserToolTextLimit / 4
-	tail := browserToolTextLimit - head
-	for head > 0 && !utf8.RuneStart(text[head]) {
-		head--
-	}
-	tailStart := len(text) - tail
-	for tailStart < len(text) && !utf8.RuneStart(text[tailStart]) {
-		tailStart++
-	}
-	omitted := tailStart - head
-	return text[:head] + fmt.Sprintf("\n… %s left out here; the tool inspector shows all of it …\n", textutil.FormatBytes(omitted)) + text[tailStart:], true
+	return textutil.ElideMiddle(text, browserToolTextLimit, func(omitted int) string {
+		return fmt.Sprintf("\n… %s left out here; the tool inspector shows all of it …\n", textutil.FormatBytes(omitted))
+	})
 }

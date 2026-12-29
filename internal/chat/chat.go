@@ -2209,6 +2209,7 @@ func (r *Chat) AttachToolCanceled(ctx context.Context, toolCallID string, toolEr
 
 // finishToolCallWithError records toolErr as the call's terminal outcome.
 func (r *Chat) finishToolCallWithError(ctx context.Context, toolCallID string, toolErr domain.ToolError, status domain.ToolStatus) (domain.TimelineItem, error) {
+	toolErr = toolErr.Limited()
 	return r.updateToolCall(ctx, toolCallID, func(call *domain.ToolCall) error {
 		call.Error = &toolErr
 		call.Result = nil

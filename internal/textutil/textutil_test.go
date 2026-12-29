@@ -1,6 +1,8 @@
 package textutil
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 	"unicode/utf8"
 )
@@ -58,5 +60,16 @@ func TestFormatBytes(t *testing.T) {
 		if got := FormatBytes(size); got != want {
 			t.Errorf("FormatBytes(%d) = %q, want %q", size, got, want)
 		}
+	}
+}
+
+func TestElideMiddleKeepsStartAndEnd(t *testing.T) {
+	text := "start-" + strings.Repeat("ø", 1000) + "-end"
+	out, cut := ElideMiddle(text, 100, func(omitted int) string { return "[" + strconv.Itoa(omitted) + "]" })
+	if !cut || !strings.HasPrefix(out, "start-") || !strings.HasSuffix(out, "-end") || len(out) > 110 || !utf8.ValidString(out) {
+		t.Fatalf("got %q", out)
+	}
+	if same, cut := ElideMiddle("short", 100, nil); cut || same != "short" {
+		t.Fatalf("short text changed: %q", same)
 	}
 }

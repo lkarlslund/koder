@@ -1,6 +1,7 @@
 package greptool
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lkarlslund/koder/internal/textutil"
 	"github.com/lkarlslund/koder/internal/tools"
 )
 
@@ -116,10 +118,11 @@ func (tool) Call(ctx context.Context, opts tools.Options) (tools.Result, error) 
 
 	var (
 		output    string
+		skipped   string
 		searchErr error
 	)
 	if _, err := exec.LookPath("rg"); err == nil {
-		output, searchErr = runRipgrep(ctx, rootAbs, searchTarget, options)
+		output, skipped, searchErr = runRipgrep(ctx, rootAbs, searchTarget, options)
 	} else {
 		output, searchErr = runFallbackSearch(rootAbs, searchTarget, singleFile, options)
 	}
@@ -132,12 +135,18 @@ func (tool) Call(ctx context.Context, opts tools.Options) (tools.Result, error) 
 
 	lines := splitNonEmptyLines(output)
 	lines = normalizeOutputLines(lines)
+	for idx, line := range lines {
+		lines[idx] = textutil.Ellipsize(line, grepLineLimit)
+	}
 	lines, limited := applyHeadLimit(lines, options.HeadLimit)
 	if len(lines) == 0 {
 		return grepNoMatchesResult(rootLabel, options), nil
 	}
 	if limited {
 		lines = append(lines, fmt.Sprintf("... truncated to first %d results ...", options.HeadLimit))
+	}
+	if skipped != "" {
+		lines = append(lines, "Some files could not be searched: "+skipped)
 	}
 	text, truncated := tools.TruncateText(strings.Join(lines, "\n"), tools.DefaultToolOutputLimit)
 	truncated = truncated || limited
@@ -272,11 +281,17 @@ func grepScope(workdir string, raw string) (rootAbs string, rootLabel string, se
 	return workspaceRoot, rel, rel, true, nil
 }
 
-func runRipgrep(ctx context.Context, rootAbs, searchTarget string, options searchOptions) (string, error) {
+// grepLineLimit is the longest matched line returned. A minified or one-line
+// data file matches as a single line of many megabytes.
+const grepLineLimit = 500
+
+// runRipgrep returns rg's matches and, when rg could not read some files,
+// what it said about them.
+func runRipgrep(ctx context.Context, rootAbs, searchTarget string, options searchOptions) (output string, skipped string, err error) {
 	args := []string{"--color", "never"}
 	switch options.OutputMode {
 	case outputModeContent:
-		args = append(args, "-n", "--with-filename")
+		args = append(args, "-n", "--with-filename", "--max-columns", strconv.Itoa(grepLineLimit), "--max-columns-preview")
 	case outputModeFilesWithMatches:
 		args = append(args, "-l")
 	case outputModeCount:
@@ -294,18 +309,29 @@ func runRipgrep(ctx context.Context, rootAbs, searchTarget string, options searc
 	args = append(args, options.Pattern, searchTarget)
 	cmd := exec.CommandContext(ctx, "rg", args...)
 	cmd.Dir = rootAbs
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
-			return "", nil
-		}
-		if len(output) == 0 {
-			return "", err
-		}
-		return "", fmt.Errorf("rg failed: %s", strings.TrimSpace(string(output)))
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.Output()
+	if err == nil {
+		return string(stdout), "", nil
 	}
-	return string(output), nil
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		return "", "", err
+	}
+	problems := textutil.Ellipsize(stderr.String(), 2048)
+	switch {
+	case exitErr.ExitCode() == 1:
+		return "", "", nil
+	case len(stdout) > 0:
+		// rg exits with 2 when it could not read some files, even though
+		// it found matches in others: return those, and say what it skipped.
+		return string(stdout), problems, nil
+	case problems != "":
+		return "", "", fmt.Errorf("rg failed: %s", problems)
+	default:
+		return "", "", err
+	}
 }
 
 func runFallbackSearch(rootAbs, searchTarget string, singleFile bool, options searchOptions) (string, error) {

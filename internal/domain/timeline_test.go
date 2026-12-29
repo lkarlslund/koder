@@ -247,3 +247,31 @@ func TestToolCallUnmarshalDropsWholeFileDiffOfFileTools(t *testing.T) {
 		}
 	}
 }
+
+// A tool error can quote megabytes of command output. Stored errors are cut
+// down when they are loaded, and new ones when they are recorded.
+func TestToolErrorMessagesAreLimited(t *testing.T) {
+	huge := "rg failed: " + strings.Repeat("x", 4*ToolErrorMessageLimit) + " tail"
+	raw, err := json.Marshal(struct {
+		Message string `json:"message"`
+		Code    string `json:"code"`
+	}{huge, "failed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored ToolError
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.Message) > ToolErrorMessageLimit+100 || !strings.HasPrefix(stored.Message, "rg failed: ") || !strings.HasSuffix(stored.Message, " tail") || stored.Code != "failed" {
+		t.Fatalf("stored error is %d bytes, code %q", len(stored.Message), stored.Code)
+	}
+
+	message := AssistantMessage{Tools: []ToolCall{{ToolCallID: "call-1"}}}
+	if err := message.SetToolError("call-1", ToolError{Message: huge}); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(message.Tools[0].Error.Message); got > ToolErrorMessageLimit+100 {
+		t.Fatalf("recorded error is %d bytes", got)
+	}
+}

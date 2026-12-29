@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/lkarlslund/koder/internal/textutil"
 )
 
 // TimelineContent is the typed payload stored by a timeline item.
@@ -153,6 +155,7 @@ func (m *AssistantMessage) SetToolError(id ToolCallID, toolErr ToolError) error 
 	if tool == nil {
 		return fmt.Errorf("unknown tool call %q", id)
 	}
+	toolErr = toolErr.Limited()
 	tool.Error = &toolErr
 	tool.Result = nil
 	tool.Status = ToolStatusErrored
@@ -443,6 +446,32 @@ type ToolResult struct {
 type ToolError struct {
 	Message string `json:"message"`
 	Code    string `json:"code,omitempty"`
+}
+
+// ToolErrorMessageLimit is the longest tool error message kept. An error
+// can quote a command's whole output: a search that failed after matching
+// a 127 MB one-line file once made a message of that size, which went to
+// the model and to every browser showing the chat.
+const ToolErrorMessageLimit = 16 << 10
+
+// Limited returns e with a message longer than ToolErrorMessageLimit cut
+// down to its start and end.
+func (e ToolError) Limited() ToolError {
+	e.Message, _ = textutil.ElideMiddle(e.Message, ToolErrorMessageLimit, func(omitted int) string {
+		return fmt.Sprintf("\n… %s of this error left out …\n", textutil.FormatBytes(omitted))
+	})
+	return e
+}
+
+// UnmarshalJSON limits the message of an error stored before the limit.
+func (e *ToolError) UnmarshalJSON(data []byte) error {
+	type plain ToolError
+	var decoded plain
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*e = ToolError(decoded).Limited()
+	return nil
 }
 
 // ApprovalRequest stores a permission prompt attached to a tool call.

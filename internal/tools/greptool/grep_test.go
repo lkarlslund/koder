@@ -273,3 +273,37 @@ func TestExecuteFallbackReturnsErrorForInvalidIncludeGlob(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+// A match in a one-line data file returns a short line, and a file rg cannot
+// read is reported next to the matches rather than as an error quoting them.
+func TestGrepShortensLongLinesAndReportsUnreadableFiles(t *testing.T) {
+	workdir := t.TempDir()
+	long := `{"features":[` + strings.Repeat(`{"BBRUUID":"c0db6f37","type":"Polygon"},`, 50000) + `]}`
+	if err := os.WriteFile(filepath.Join(workdir, "data.json"), []byte(long), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	locked := filepath.Join(workdir, "locked.txt")
+	if err := os.WriteFile(locked, []byte("BBRUUID\n"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(locked); err == nil {
+		t.Skip("running as a user who can read any file")
+	}
+
+	result, err := tool{}.Call(context.Background(), tools.Options{Runtime: tools.Runtime{Workdir: workdir}, Request: tools.Request{
+		Tool: domain.ToolKindFileGrep,
+		Args: map[string]string{"pattern": "BBRUUID", "output_mode": "content"},
+	}})
+	if err != nil {
+		t.Fatalf("grep failed: %v", err)
+	}
+	if len(result.Output) > 2*grepLineLimit+200 {
+		t.Fatalf("output is %d bytes", len(result.Output))
+	}
+	if !strings.Contains(result.Output, "data.json:1:") {
+		t.Fatalf("match missing: %q", result.Output)
+	}
+	if !strings.Contains(result.Output, "Some files could not be searched") || !strings.Contains(result.Output, "locked.txt") {
+		t.Fatalf("unreadable file not reported: %q", result.Output)
+	}
+}
