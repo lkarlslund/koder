@@ -448,11 +448,13 @@ type ToolError struct {
 	Code    string `json:"code,omitempty"`
 }
 
-// ToolErrorMessageLimit is the longest tool error message kept. An error
-// can quote a command's whole output: a search that failed after matching
-// a 127 MB one-line file once made a message of that size, which went to
-// the model and to every browser showing the chat.
-const ToolErrorMessageLimit = 16 << 10
+// ToolErrorMessageLimit is the longest tool error message kept. Most are a
+// line; the longest useful ones are file_edit's suggestions of where the
+// target text might be. An error can quote a command's whole output: a
+// search that failed after matching a 127 MB one-line file once made a
+// message of that size, which went to the model and to every browser
+// showing the chat.
+const ToolErrorMessageLimit = 2 << 10
 
 // Limited returns e with a message longer than ToolErrorMessageLimit cut
 // down to its start and end.

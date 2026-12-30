@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/lkarlslund/koder/internal/textutil"
 	"github.com/lkarlslund/koder/internal/tools"
 )
 
@@ -102,8 +103,8 @@ func (tool) Call(ctx context.Context, opts tools.Options) (tools.Result, error) 
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
-		return tools.Result{}, fmt.Errorf("fetch status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		return tools.Result{}, fmt.Errorf("fetch status %d%s", resp.StatusCode, errorPageSummary(normalizedContentType(resp.Header.Get("Content-Type")), string(body)))
 	}
 	limit := maxChars(req)
 	var buf bytes.Buffer
@@ -142,6 +143,33 @@ func (tool) Call(ctx context.Context, opts tools.Options) (tools.Result, error) 
 	}
 	fetchCache.Store(cacheKey(req), result)
 	return result, nil
+}
+
+// errorPageSummary describes the body of an error response in a few
+// hundred characters: an HTML page by its title and the start of its text,
+// since its markup tells the model nothing. A challenge page ("Just a
+// moment...") then reads as one.
+func errorPageSummary(contentType, body string) string {
+	if strings.Contains(contentType, "html") || strings.HasPrefix(strings.TrimSpace(strings.ToLower(body)), "<!doctype html") {
+		title := ""
+		if match := htmlTitlePattern.FindStringSubmatch(body); len(match) > 1 {
+			title = cleanInlineText(match[1])
+		}
+		text := strings.Join(strings.Fields(renderHTMLAsText(body)), " ")
+		text = strings.TrimSpace(strings.TrimPrefix(text, title))
+		switch {
+		case title != "" && text != "":
+			return fmt.Sprintf(" (%s): %s", textutil.Ellipsize(title, 120), textutil.Ellipsize(text, 300))
+		case title != "":
+			return fmt.Sprintf(" (%s)", textutil.Ellipsize(title, 120))
+		}
+		body = text
+	}
+	body = strings.Join(strings.Fields(body), " ")
+	if body == "" {
+		return ""
+	}
+	return ": " + textutil.Ellipsize(body, 400)
 }
 
 func cacheKey(req tools.Request) string {

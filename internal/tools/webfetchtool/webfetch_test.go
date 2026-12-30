@@ -137,3 +137,25 @@ func TestWebFetchMaxCharsLimit(t *testing.T) {
 		t.Fatalf("expected truncated output footer, got %q", result.Output)
 	}
 }
+
+// An error page is described by its title and the start of its text, not
+// quoted as kilobytes of markup.
+func TestWebFetchErrorPageIsSummarised(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`<!DOCTYPE html><html><head><title>Just a moment...</title><style>` + strings.Repeat("body{margin:0}", 500) + `</style><script>` + strings.Repeat("var a=1;", 500) + `</script></head><body><p>Checking your browser before accessing the site.</p>` + strings.Repeat("<div class=x></div>", 500) + `</body></html>`))
+	}))
+	defer server.Close()
+	_, err := tool{}.Call(context.Background(), tools.Options{Runtime: tools.Runtime{HTTPClient: server.Client()}, Request: tools.Request{
+		Tool: domain.ToolKindWebFetch,
+		Args: map[string]string{"url": server.URL + "/blocked", "format": "markdown"},
+	}})
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	want := "fetch status 403 (Just a moment...): Checking your browser before accessing the site."
+	if err.Error() != want {
+		t.Fatalf("error = %q\nwant %q", err.Error(), want)
+	}
+}
