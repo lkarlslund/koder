@@ -22,6 +22,7 @@ import (
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
 
+	"github.com/lkarlslund/koder/internal/browserext"
 	"github.com/lkarlslund/koder/internal/config"
 	"github.com/lkarlslund/koder/internal/id"
 )
@@ -30,8 +31,48 @@ import (
 // Chrome's dialog.
 const attachTimeout = 90 * time.Second
 
-// AttachAuto is the attach setting that finds the user's running Chrome.
+// AttachAuto is the attach setting that finds the user's running Chrome:
+// through Koder's Chrome extension once it has connected, otherwise through
+// remote debugging.
 const AttachAuto = "auto"
+
+// AttachExtension is the attach setting that uses only Koder's Chrome
+// extension.
+const AttachExtension = "extension"
+
+// extensionWait bounds how long a start waits for Koder's extension to
+// connect. After Koder restarts, the extension reconnects within seconds,
+// or within half a minute if Chrome had stopped its service worker.
+const extensionWait = 40 * time.Second
+
+// attachAddress returns the DevTools address to connect to, and whether it
+// is Koder's extension.
+func (m *Manager) attachAddress(ctx context.Context, setting string) (string, bool, error) {
+	m.mu.Lock()
+	ext := m.extension
+	m.mu.Unlock()
+	setting = strings.TrimSpace(setting)
+	auto := setting == "" || strings.EqualFold(setting, AttachAuto)
+	only := strings.EqualFold(setting, AttachExtension)
+	if !only && !(auto && ext != nil && (ext.Info().Connected || ext.Seen())) {
+		url, err := attachURL(setting)
+		return url, false, err
+	}
+	if ext == nil {
+		return "", true, errors.New("Koder's Chrome extension is not available in this Koder")
+	}
+	if !ext.WaitConnected(ctx, extensionWait) {
+		if auto && ctx.Err() == nil {
+			// The extension has been removed, or Chrome runs without it.
+			if url, err := attachURL(setting); err == nil {
+				return url, false, nil
+			}
+		}
+		return "", true, errors.New("Koder's Chrome extension is not connected: check that Chrome is running with the extension turned on; its popup says why it cannot connect")
+	}
+	url, err := ext.BrowserURL()
+	return url, true, err
+}
 
 // chromeProfileDirs lists the user data folders where Chrome-based browsers
 // write DevToolsActivePort when remote debugging is on. Tests replace it.
@@ -169,6 +210,13 @@ func (a *attachAllocator) Allocate(ctx context.Context, opts ...chromedp.Browser
 
 func (a *attachAllocator) Wait() { a.wg.Wait() }
 
+// SetExtension gives the manager the relay to Koder's Chrome extension.
+func (m *Manager) SetExtension(relay *browserext.Relay) {
+	m.mu.Lock()
+	m.extension = relay
+	m.mu.Unlock()
+}
+
 // devToolsBrowserURL returns the browser's websocket address, asking an
 // http:// address or a bare ws://host:port for it.
 func devToolsBrowserURL(ctx context.Context, address string) (string, error) {
@@ -241,7 +289,7 @@ const attachedExecutable = "your running Chrome"
 // startAttached connects to the user's running Chrome. Chrome may ask the
 // user to allow the connection first; the wait for that is bounded.
 func (m *Manager) startAttached(ctx context.Context, cfg config.Browser) error {
-	url, err := attachURL(cfg.Attach)
+	url, viaExtension, err := m.attachAddress(ctx, cfg.Attach)
 	if err != nil {
 		m.setError(err)
 		return err
@@ -257,6 +305,9 @@ func (m *Manager) startAttached(ctx context.Context, cfg config.Browser) error {
 		err = ctx.Err()
 	case <-timer.C:
 		err = errors.New("Chrome did not allow the connection in time; click Allow in Chrome's remote debugging dialog")
+		if viaExtension {
+			err = errors.New("Koder's Chrome extension did not answer in time")
+		}
 	}
 	var executor context.Context
 	if err == nil {
@@ -286,6 +337,7 @@ func (m *Manager) startAttached(ctx context.Context, cfg config.Browser) error {
 	m.browserCtx, m.stop = browserCtx, stop
 	m.executable, m.version = attachedExecutable, version
 	m.attached = true
+	m.viaExtension = viaExtension
 	m.state, m.lastErr = stateRunning, ""
 	close(m.startWait)
 	m.startWait = nil

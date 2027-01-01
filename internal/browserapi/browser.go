@@ -37,6 +37,8 @@ type Status struct {
 	OwnedTabs  int    `json:"owned_tabs"`
 	// Attached is set when Koder drives the user's own running Chrome.
 	Attached bool `json:"attached,omitempty"`
+	// Extension is set when it does so through Koder's Chrome extension.
+	Extension bool `json:"extension,omitempty"`
 }
 
 type Tab struct {

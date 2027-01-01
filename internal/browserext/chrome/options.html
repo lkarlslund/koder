@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Koder</title>
+<style>
+  body { font: 13px system-ui, sans-serif; margin: 0; padding: 14px 16px; min-width: 320px; color: #1f1f1f; }
+  h1 { font-size: 15px; margin: 0 0 10px; }
+  label { display: block; margin: 10px 0 4px; font-weight: 600; }
+  input { width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; border: 1px solid #c4c4c4; border-radius: 6px; }
+  button { margin-top: 12px; padding: 6px 14px; font: inherit; border: 0; border-radius: 6px; background: #6750a4; color: #fff; cursor: pointer; }
+  .state { padding: 8px 10px; border-radius: 6px; background: #f3f0f7; }
+  .state.on { background: #e6f4ea; color: #0d652d; }
+  .state.off { background: #fce8e6; color: #a50e0e; }
+  .hint { color: #5f5f5f; margin-top: 10px; line-height: 1.4; }
+</style>
+</head>
+<body>
+<h1>Koder</h1>
+<div id="state" class="state">Checking…</div>
+<label for="url">Koder's address</label>
+<input id="url" type="url" placeholder="http://127.0.0.1:7979" autocomplete="off">
+<label for="token">Pairing token</label>
+<input id="token" type="password" placeholder="From Koder's browser settings" autocomplete="off">
+<button id="save" type="button">Save and connect</button>
+<p class="hint">Koder only sees the tabs it opens, grouped as "Koder", and the popups they open. Chrome shows a bar while Koder controls a tab.</p>
+<script src="options.js"></script>
+</body>
+</html>

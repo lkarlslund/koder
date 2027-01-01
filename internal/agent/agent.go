@@ -16,6 +16,7 @@ import (
 	"github.com/lkarlslund/koder/internal/attachment"
 	"github.com/lkarlslund/koder/internal/browser"
 	"github.com/lkarlslund/koder/internal/browserapi"
+	"github.com/lkarlslund/koder/internal/browserext"
 	chatpkg "github.com/lkarlslund/koder/internal/chat"
 	"github.com/lkarlslund/koder/internal/chatrole"
 	"github.com/lkarlslund/koder/internal/claudedriver"
@@ -61,13 +62,16 @@ type Engine struct {
 	*modelruntime.Runtime
 	toolsRuntime *toolruntime.Runtime
 	browser      *browser.Router
-	codex        *codexdriver.Manager
-	claude       *claudedriver.Manager
-	registry     *sessionpkg.Registry
-	cron         *cron.Scheduler
-	stopCron     context.CancelFunc
-	stopMemory   context.CancelFunc
-	retryPause   func(context.Context, time.Duration, func(time.Duration)) error
+	// browserExtension relays to Koder's Chrome extension in the user's
+	// Chrome; nil if its state could not be loaded.
+	browserExtension *browserext.Relay
+	codex            *codexdriver.Manager
+	claude           *claudedriver.Manager
+	registry         *sessionpkg.Registry
+	cron             *cron.Scheduler
+	stopCron         context.CancelFunc
+	stopMemory       context.CancelFunc
+	retryPause       func(context.Context, time.Duration, func(time.Duration)) error
 }
 
 // SetVoiceSessionControl connects the native voice profile to process-wide
@@ -170,6 +174,12 @@ func New(cfg config.Config, st *store.Store, debug *debugsrv.Recorder, mcpManage
 	e.browser.SetIdleNotifier(e.deliverBrowserIdleNotification)
 	e.browser.SetDeciderResolver(e.resolveBrowserDecider)
 	e.browser.SetExtractorResolver(e.resolveBrowserExtractor)
+	if relay, err := browserext.Open(cfg.StateDir()); err != nil {
+		slog.Warn("Koder's Chrome extension is unavailable", "error", err)
+	} else {
+		e.browserExtension = relay
+		e.browser.SetExtension(relay)
+	}
 	e.codex = codexdriver.New(codexdriver.NewSandboxProcessFactory(codexdriver.SandboxProcessConfig{
 		Client: codexapp.Config{
 			Executable: cfg.Codex.Executable,
@@ -339,6 +349,14 @@ func (e *Engine) ListMCPTools() []mcp.ToolDescriptor {
 		return nil
 	}
 	return e.mcp.ListTools()
+}
+
+// BrowserExtension returns the relay to Koder's Chrome extension, or nil.
+func (e *Engine) BrowserExtension() *browserext.Relay {
+	if e == nil {
+		return nil
+	}
+	return e.browserExtension
 }
 
 func (e *Engine) BrowserStatus(chat browserapi.Chat) browserapi.Status {

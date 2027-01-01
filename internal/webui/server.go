@@ -36,6 +36,7 @@ import (
 	"github.com/lkarlslund/koder/internal/agent"
 	"github.com/lkarlslund/koder/internal/app"
 	"github.com/lkarlslund/koder/internal/attachment"
+	"github.com/lkarlslund/koder/internal/browserext"
 	"github.com/lkarlslund/koder/internal/chat"
 	"github.com/lkarlslund/koder/internal/debugsrv"
 	"github.com/lkarlslund/koder/internal/deviceauth"
@@ -150,6 +151,8 @@ func Start(ctx context.Context, controller *app.Controller, options Options) (*S
 	mux.HandleFunc("/api/offered-files/", s.handleOfferedFile)
 	mux.HandleFunc("/api/voice-devices/qr", s.handleVoiceDeviceQR)
 	mux.HandleFunc("/ws", s.handleWebSocket)
+	mux.HandleFunc("/api/browser-extension", s.handleBrowserExtension)
+	mux.HandleFunc("/api/browser-extension.zip", s.handleBrowserExtensionZip)
 	voiceHandler := voiceapi.NewHandler(controller, options.VoiceToken)
 	voiceHandler.Auth = devices
 	s.voice = voiceHandler
@@ -563,6 +566,39 @@ func (s *Server) handleClipboardImage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache")
 	_ = json.NewEncoder(w).Encode(draft)
+}
+
+// handleBrowserExtension accepts Koder's Chrome extension.
+func (s *Server) handleBrowserExtension(w http.ResponseWriter, r *http.Request) {
+	relay := s.controller.BrowserExtension()
+	if relay == nil {
+		http.Error(w, "Koder's Chrome extension is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	relay.ServeHTTP(w, r)
+}
+
+// handleBrowserExtensionZip serves the extension, set up to connect back to
+// the address the page was loaded from.
+func (s *Server) handleBrowserExtensionZip(w http.ResponseWriter, r *http.Request) {
+	relay := s.controller.BrowserExtension()
+	if relay == nil {
+		http.Error(w, "Koder's Chrome extension is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	data, err := browserext.Zip(scheme+"://"+r.Host, relay.Token())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", `attachment; filename="koder-chrome-extension.zip"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(data)
 }
 
 func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
@@ -1566,6 +1602,12 @@ func (s *Server) handleRPC(ctx context.Context, clientID string, method string, 
 			return nil, err
 		}
 		return s.controller.BrowserAction(ctx, s.appSelection(clientID), strings.TrimSpace(in.Action))
+	case "browser_extension":
+		relay := s.controller.BrowserExtension()
+		if relay == nil {
+			return nil, errors.New("Koder's Chrome extension is unavailable")
+		}
+		return map[string]any{"info": relay.Info(), "token": relay.Token(), "seen": relay.Seen()}, nil
 	case "browser_tabs":
 		status, tabs, err := s.controller.BrowserTabs(ctx, s.appSelection(clientID))
 		if err != nil {

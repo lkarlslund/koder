@@ -35,6 +35,7 @@ import (
 	"github.com/chromedp/chromedp/kb"
 
 	"github.com/lkarlslund/koder/internal/browserapi"
+	"github.com/lkarlslund/koder/internal/browserext"
 	"github.com/lkarlslund/koder/internal/config"
 	"github.com/lkarlslund/koder/internal/id"
 	"github.com/lkarlslund/koder/internal/redact"
@@ -105,7 +106,12 @@ type Manager struct {
 	version    string
 	// attached is set while Koder drives the user's own Chrome rather than
 	// one it started.
-	attached   bool
+	attached bool
+	// viaExtension is set while that Chrome is reached through Koder's
+	// Chrome extension rather than remote debugging.
+	viaExtension bool
+	// extension is the relay to Koder's Chrome extension, if Koder has one.
+	extension  *browserext.Relay
 	allocCtx   context.Context
 	allocStop  context.CancelFunc
 	browserCtx context.Context
@@ -187,7 +193,7 @@ func (m *Manager) Status(_ context.Context, chat browserapi.Chat) browserapi.Sta
 			executable, version = detected, browserVersion(context.Background(), detected)
 		}
 	}
-	return browserapi.Status{State: m.state, Executable: executable, Version: version, Error: m.lastErr, OwnedTabs: owned, Attached: attached}
+	return browserapi.Status{State: m.state, Executable: executable, Version: version, Error: m.lastErr, OwnedTabs: owned, Attached: attached, Extension: attached && m.viaExtension}
 }
 
 func (m *Manager) Start(ctx context.Context) error {
@@ -304,7 +310,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	m.allocCtx, m.allocStop = allocCtx, allocStop
 	m.browserCtx, m.stop = browserCtx, stop
 	m.executable, m.version = executable, version
-	m.attached = false
+	m.attached, m.viaExtension = false, false
 	m.state, m.lastErr = stateRunning, ""
 	close(m.startWait)
 	m.startWait = nil
@@ -327,7 +333,7 @@ func (m *Manager) Stop(ctx context.Context) error {
 	m.mu.Lock()
 	browserCtx, stop, allocStop := m.browserCtx, m.stop, m.allocStop
 	attached := m.attached
-	m.attached = false
+	m.attached, m.viaExtension = false, false
 	obscura := m.obscura
 	m.obscura = nil
 	var koderTabs []target.ID
@@ -1983,7 +1989,7 @@ func (m *Manager) watchBrowser(browserCtx context.Context) {
 		m.lastErr = "the Obscura browser exited unexpectedly"
 	}
 	m.obscura = nil
-	m.attached = false
+	m.attached, m.viaExtension = false, false
 	m.mu.Unlock()
 	if allocStop != nil {
 		allocStop()

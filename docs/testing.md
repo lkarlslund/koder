@@ -108,6 +108,16 @@ For managed-browser launch or sandbox changes, run the local Chromium flow:
 KODER_BROWSER_TEST=1 go test ./internal/browser -count=1
 ```
 
+For changes to Koder's Chrome extension or its relay, run its tests too. They
+start Chromium with a throwaway profile and the extension loaded; branded
+Chrome no longer accepts `--load-extension`, so they need `chromium` (or name a
+build with `KODER_EXTENSION_CHROMIUM`). `KODER_EXTENSION_HEADED=1` shows the
+window, and `KODER_EXTENSION_TRACE=1` logs every message the relay passes:
+
+```sh
+KODER_BROWSER_TEST=1 go test ./internal/browserext/... ./internal/browser -run Extension -count=1
+```
+
 On a logged-in Linux desktop, also set `KODER_BROWSER_HEADED_TEST=1` to test
 launching without inherited display variables (as with a service started before
 login), plus inherited X11 when available. These tests use temporary profiles.

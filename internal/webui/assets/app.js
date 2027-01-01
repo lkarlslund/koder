@@ -1535,7 +1535,7 @@ function timeoutLabel(value) {
         ws: null, reconnectTimer: null, connectWatchdog: null, websocketHealthTimer: null, lastWSMessageAt: 0, lastWSMessageBytes: 0, reconnectDelay: 150, reconnectProbe: null, nextID: 1, pending: {}, clientID: '', clientStateTimer: null, state: {}, connected: false, connecting: true, draft: '', showAccess: false, accessDraft: {},
         tabActivityIcon: null, tabActivityIconMode: null, tabAttention: '', tabWasWorking: false, tabAttentionTimer: null, tabAttentionBlink: false,
         showModels: false, modelLoading: false, modelQuery: '', modelOptions: [], modelPickerTarget: null, modelSettingsDraft: null, modelSettingsSaving: false, modelSettingsStatus: '', modelSettingsStatusKind: 'secondary',
-		showSettings: false, settingsLoading: false, settingsSaving: false, settingsTab: 'overview', settings: null, settingsBaselineJSON: '', settingsStatus: '', settingsStatusKind: 'secondary', settingsHealth: {issue_count: 0, needs_setup: false, issues: []}, showBrowserEditor: false, searchExpanded: '', searchTests: {}, searchDragID: '', showCodexEditor: false, showClaudeEditor: false, showObservability: false,
+		showSettings: false, settingsLoading: false, settingsSaving: false, settingsTab: 'overview', settings: null, settingsBaselineJSON: '', settingsStatus: '', settingsStatusKind: 'secondary', settingsHealth: {issue_count: 0, needs_setup: false, issues: []}, showBrowserEditor: false, browserExtension: null, browserExtensionTimer: null, browserExtensionTokenShown: false, searchExpanded: '', searchTests: {}, searchDragID: '', showCodexEditor: false, showClaudeEditor: false, showObservability: false,
 		showPhoneBinding: false, phoneBinding: null, phoneBindingLoading: false, phoneBindingError: '', voiceDevices: [], voiceDevicesLoading: false, voiceDevicesError: '',
         showSessions: false, sessionTypeFilters: {sessions: true, chats: true, voice: true}, sessionStatusFilters: {active: true, starred: false, archived: false}, sessionSearchQuery: '', sessionSearchIDs: null, sessionSearchTimer: null, sessionSearchSeq: 0, sessionSearching: false, showSessionEditor: false, sessionEditorMode: 'create', sessionLoading: false, sessionLoadSeq: 0, sessionLoadError: '', quickChatCreating: false, showQuickPromotion: false, quickPromotion: {sessionID: '', mode: 'move_to_new_folder', projectRoot: '', discardGeneratedFiles: false, busy: false, error: ''}, folderPicker: {open: false, target: '', path: '', parent: '', folders: [], loading: false, error: ''}, hydratingSession: {active: false, id: '', title: '', error: ''}, switchingChat: {active: false, id: '', title: '', startedAt: 0}, sessionState: {project_root: '', sessions: [], quick_chats: []}, sessionDraft: {id: '', title: '', projectRoot: '', createProjectRoot: false, missingProjectRoot: '', error: ''},
         confirmationDialog: {open: false, title: '', message: '', confirmLabel: 'Confirm', danger: false}, confirmationResolver: null,
@@ -7256,8 +7256,32 @@ function timeoutLabel(value) {
 		  const mcp = Array.isArray(this.settings?.mcp_servers) ? this.settings.mcp_servers.length : 0;
 		  return providers + ' provider' + (providers === 1 ? '' : 's') + ' · ' + mcp + ' MCP server' + (mcp === 1 ? '' : 's');
 		},
-		openBrowserEditor() { this.showBrowserEditor = true; this.reportClientStateSoon(); },
-		closeBrowserEditor() { this.showBrowserEditor = false; this.reportClientStateSoon(); },
+		openBrowserEditor() {
+		  this.showBrowserEditor = true; this.reportClientStateSoon();
+		  // The extension connects on its own once installed, so keep its
+		  // state current while the dialog is open.
+		  this.loadBrowserExtension();
+		  clearInterval(this.browserExtensionTimer);
+		  this.browserExtensionTimer = setInterval(() => { if (this.showBrowserEditor && this.showSettings) this.loadBrowserExtension(); else clearInterval(this.browserExtensionTimer); }, 3000);
+		},
+		closeBrowserEditor() { this.showBrowserEditor = false; clearInterval(this.browserExtensionTimer); this.reportClientStateSoon(); },
+		async loadBrowserExtension() {
+		  try { this.browserExtension = await this.rpc('browser_extension', {}); } catch (err) { this.browserExtension = {error: String(err?.message || err)}; }
+		},
+		browserExtensionSummary() {
+		  const ext = this.browserExtension;
+		  if (!ext) return 'Checking…';
+		  if (ext.error) return ext.error;
+		  if (ext.info?.connected) {
+		    const version = (ext.info.user_agent || '').match(/Chrom(?:e|ium)\/([\d.]+)/)?.[1];
+		    return 'Connected' + (version ? ' to Chrome ' + version : '') + '.';
+		  }
+		  if (ext.info?.last_error) return 'Not connected: ' + ext.info.last_error + '.';
+		  return ext.seen ? 'Not connected. Koder waits up to 40 seconds for it when a chat opens a tab.' : 'Not installed yet.';
+		},
+		async copyBrowserExtensionToken() {
+		  try { await navigator.clipboard.writeText(this.browserExtension?.token || ''); this.showToast('Pairing token copied'); } catch (_) { this.showToast('Could not copy the token'); }
+		},
 		openCodexEditor() { this.showCodexEditor = true; this.reportClientStateSoon(); },
 		closeCodexEditor() { this.showCodexEditor = false; this.reportClientStateSoon(); },
 		openClaudeEditor() { this.showClaudeEditor = true; this.reportClientStateSoon(); },

@@ -13,6 +13,7 @@ import (
 	"github.com/lkarlslund/koder/internal/agent"
 	"github.com/lkarlslund/koder/internal/attachment"
 	"github.com/lkarlslund/koder/internal/browserapi"
+	"github.com/lkarlslund/koder/internal/browserext"
 	"github.com/lkarlslund/koder/internal/chat"
 	"github.com/lkarlslund/koder/internal/config"
 	"github.com/lkarlslund/koder/internal/cron"
@@ -1017,6 +1018,14 @@ func (c *Controller) SessionByID(ctx context.Context, sessionID id.ID) (domain.S
 		return domain.Session{}, err
 	}
 	return session, nil
+}
+
+// BrowserExtension returns the relay to Koder's Chrome extension, or nil.
+func (c *Controller) BrowserExtension() *browserext.Relay {
+	if c == nil || c.agent == nil {
+		return nil
+	}
+	return c.agent.BrowserExtension()
 }
 
 func (c *Controller) BrowserAction(ctx context.Context, selection Selection, action string) (browserapi.Status, error) {

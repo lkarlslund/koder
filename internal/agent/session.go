@@ -322,6 +322,9 @@ func (e *Engine) Shutdown(ctx context.Context, reason chat.CancelReason) error {
 	if e.browser != nil {
 		browserErr = e.browser.Stop(ctx)
 	}
+	if e.browserExtension != nil {
+		e.browserExtension.Close()
+	}
 	var mcpErr error
 	if e.mcp != nil {
 		mcpErr = e.mcp.Close()

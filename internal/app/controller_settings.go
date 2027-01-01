@@ -1553,7 +1553,7 @@ func applyNativeBrowserPreferences(cfg *config.Config, prefs NativeBrowserPrefer
 
 // validAttach reports whether attach names a running Chrome Koder can use.
 func validAttach(attach string) bool {
-	return attach == "" || attach == "auto" || slices.ContainsFunc([]string{"http://", "https://", "ws://", "wss://"}, func(scheme string) bool { return strings.HasPrefix(attach, scheme) })
+	return attach == "" || attach == "auto" || attach == "extension" || slices.ContainsFunc([]string{"http://", "https://", "ws://", "wss://"}, func(scheme string) bool { return strings.HasPrefix(attach, scheme) })
 }
 
 func repairPreferencesDefaultModel(state *PreferencesState, liveModels []ModelOption) {

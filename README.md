@@ -72,18 +72,33 @@ the Chrome you are already running, with your logins, choose **Your running
 Chrome** under **Settings → Tools → Browser**, or set it in `config.toml`:
 
 ```toml
-[browser]
-attach = "auto"   # or "http://127.0.0.1:9222"
+[browser.user_chrome]
+enabled = true
+attach = "auto"   # or "extension", or "http://127.0.0.1:9222"
 ```
 
-`auto` works with Chrome 144 and newer: allow remote debugging once at
-`chrome://inspect/#remote-debugging`, and Chrome asks you to allow each
-connection Koder makes. An address connects to a Chrome started with
-`--remote-debugging-port`. Koder must run on the same machine as that Chrome
-unless you forward its port.
+The easiest way in is Koder's Chrome extension. Under **Your running Chrome**,
+choose **Download extension**, unzip it, open `chrome://extensions`, turn on
+Developer mode and choose **Load unpacked** with the `koder-chrome` folder. The
+downloaded copy carries Koder's address and a pairing token, so it connects by
+itself, and after that Chrome never asks to allow Koder, not even after either
+of them restarts. Chrome shows a "started debugging this browser" bar while
+Koder controls a tab, and the extension cannot reach `chrome://` pages. With the
+extension, Koder and Chrome can also run on different machines, since the
+extension connects to the address it was downloaded from; file uploads then
+fail, because Chrome cannot read Koder's files.
+
+Without the extension, `auto` uses remote debugging, in Chrome 144 and newer:
+allow it once at `chrome://inspect/#remote-debugging`, and Chrome then asks you
+to allow each connection Koder makes, which means after every Koder restart.
+`auto` prefers the extension once it has connected, and waits up to 40 seconds
+for it to come back after a restart. `extension` uses only the extension. An
+address connects to a Chrome started with `--remote-debugging-port`; Koder must
+then run on the same machine as that Chrome unless you forward its port.
 
 In your Chrome, Koder opens tabs of its own and uses only those and the
-popups they open. It does not list, read or close your tabs. Its tabs open
+popups they open. It does not list, read or close your tabs; with the
+extension it cannot even see them, and its tabs are grouped as "Koder". Its tabs open
 in the background, so the tab you are looking at stays in front; Chrome
 slows timers in background tabs, which can make pages that animate or poll
 slower. When Koder

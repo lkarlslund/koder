@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/lkarlslund/koder/internal/browserapi"
+	"github.com/lkarlslund/koder/internal/browserext"
 	"github.com/lkarlslund/koder/internal/config"
 	"github.com/lkarlslund/koder/internal/id"
 )
@@ -99,6 +100,12 @@ func engineLabel(engine string) string {
 	default:
 		return "Chrome"
 	}
+}
+
+// SetExtension gives the user Chrome engine the relay to Koder's Chrome
+// extension.
+func (r *Router) SetExtension(relay *browserext.Relay) {
+	r.engines[browserapi.EngineUserChrome].SetExtension(relay)
 }
 
 // UpdateConfig applies new settings to every engine.
