@@ -1240,6 +1240,11 @@ func (m *Manager) Upload(ctx context.Context, chat browserapi.Chat, locator brow
 			_ = os.RemoveAll(stagingDir)
 		}
 	}()
+	// Koder's own Chrome runs in a sandbox that sees the staging folder at
+	// /tmp/koder/run; the user's Chrome and Obscura see it where it is.
+	m.mu.Lock()
+	sandboxed := m.engine == browserapi.EngineChrome && !m.attached
+	m.mu.Unlock()
 	browserPaths := make([]string, 0, len(paths))
 	for _, source := range paths {
 		input, err := os.Open(source)
@@ -1262,7 +1267,11 @@ func (m *Manager) Upload(ctx context.Context, chat browserapi.Chat, locator brow
 		if closeErr != nil {
 			return fmt.Errorf("close browser upload: %w", closeErr)
 		}
-		browserPaths = append(browserPaths, filepath.Join("/tmp/koder/run/uploads", filepath.Base(stagingDir), name))
+		if sandboxed {
+			browserPaths = append(browserPaths, filepath.Join("/tmp/koder/run/uploads", filepath.Base(stagingDir), name))
+		} else {
+			browserPaths = append(browserPaths, destination)
+		}
 	}
 	opCtx, cancel := m.operationContext(ctx, tabCtx)
 	defer cancel()
