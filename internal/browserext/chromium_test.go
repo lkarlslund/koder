@@ -22,7 +22,7 @@ func chromiumWithExtension(t *testing.T) *browserext.Relay {
 	return relay
 }
 
-func chromiumAndBrowser(t *testing.T) (*browserext.Relay, exttest.Browser) {
+func chromiumAndBrowser(t *testing.T) (*browserext.Relay, *exttest.Browser) {
 	t.Helper()
 	relay := browserext.New(func() string { return exttest.Token })
 	if os.Getenv("KODER_EXTENSION_TRACE") != "" {
@@ -152,5 +152,65 @@ func TestExtensionReconnectsAfterKoderRestarts(t *testing.T) {
 	defer site.Close()
 	if err := chromedp.Run(tabCtx, chromedp.Navigate(site.URL), chromedp.Title(&title)); err != nil || title != "again" {
 		t.Fatalf("drive a tab after the restart: %q, %v", title, err)
+	}
+}
+
+// An upgraded Koder rewrites its own copy of the extension; the copy Chrome
+// runs reloads the new files when Koder asks, with no help from the user.
+func TestKodersCopyOfTheExtensionUpdatesItself(t *testing.T) {
+	relay, browser := chromiumAndBrowser(t)
+	if info := relay.Info(); info.Build != browserext.Build() || !info.Managed || info.Outdated {
+		t.Fatalf("before the upgrade: %+v", info)
+	}
+	const next = "0123456789ab"
+	if err := browserext.WriteDirWithBuild(browser.ExtensionDir, browser.KoderURL, exttest.Token, next); err != nil {
+		t.Fatal(err)
+	}
+	upgraded := browserext.New(func() string { return exttest.Token })
+	browserext.SetBuild(upgraded, next)
+	browser.RestartKoder(upgraded)
+	deadline := time.Now().Add(20 * time.Second)
+	for upgraded.Info().Build != next {
+		if time.Now().After(deadline) {
+			t.Logf("extensions: %s", extensionsInternals(browser))
+			t.Fatalf("the extension did not reload its new files: %+v", upgraded.Info())
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if info := upgraded.Info(); !info.Connected || info.Outdated {
+		t.Fatalf("after the upgrade: %+v", info)
+	}
+	if _, err := upgraded.BrowserURL(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// extensionsInternals is Chrome's own account of its extensions, with why
+// it disabled any, for a test that fails to see why.
+func extensionsInternals(browser *exttest.Browser) string {
+	allocCtx, cancelAlloc := chromedp.NewRemoteAllocator(context.Background(), "http://127.0.0.1:"+browser.DevToolsPort)
+	defer cancelAlloc()
+	ctx, cancel := chromedp.NewContext(allocCtx)
+	defer cancel()
+	ctx, cancelTimeout := context.WithTimeout(ctx, 10*time.Second)
+	defer cancelTimeout()
+	var text string
+	if err := chromedp.Run(ctx, chromedp.Navigate("chrome://extensions-internals"), chromedp.Sleep(time.Second), chromedp.Evaluate(`document.body.innerText`, &text)); err != nil {
+		return err.Error()
+	}
+	return text
+}
+
+// After Chrome restarts, the extension connects to Koder again by itself.
+func TestExtensionReconnectsAfterChromeRestarts(t *testing.T) {
+	relay, browser := chromiumAndBrowser(t)
+	started := time.Now()
+	if !browser.RestartChrome() {
+		t.Logf("extensions: %s", extensionsInternals(browser))
+		t.Fatalf("the extension did not connect after Chrome restarted: %+v", relay.Info())
+	}
+	t.Logf("reconnected %s after Chrome was asked to quit", time.Since(started).Round(100*time.Millisecond))
+	if _, err := relay.BrowserURL(); err != nil {
+		t.Fatal(err)
 	}
 }

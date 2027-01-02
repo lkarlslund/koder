@@ -77,16 +77,23 @@ enabled = true
 attach = "auto"   # or "extension", or "http://127.0.0.1:9222"
 ```
 
-The easiest way in is Koder's Chrome extension. Under **Your running Chrome**,
-choose **Download extension**, unzip it, open `chrome://extensions`, turn on
-Developer mode and choose **Load unpacked** with the `koder-chrome` folder. The
-downloaded copy carries Koder's address and a pairing token, so it connects by
-itself, and after that Chrome never asks to allow Koder, not even after either
-of them restarts. Chrome shows a "started debugging this browser" bar while
-Koder controls a tab, and the extension cannot reach `chrome://` pages. With the
-extension, Koder and Chrome can also run on different machines, since the
-extension connects to the address it was downloaded from; file uploads then
-fail, because Chrome cannot read Koder's files.
+The easiest way in is Koder's Chrome extension. Koder keeps a copy of it
+in its state folder, `~/.local/state/koder/chrome-extension`, set up with
+Koder's address and a pairing token. Open `chrome://extensions`, turn on
+Developer mode, choose **Load unpacked** and pick that folder; **Your running
+Chrome** in the browser settings shows the path. The extension connects by
+itself, and after that Chrome never asks to allow Koder, not even after
+either of them restarts. When Koder is upgraded it rewrites that folder, and
+the extension reloads the new files the next time it connects.
+
+For Chrome on another computer, choose **Download extension**, unzip it and
+load the `koder-chrome` folder the same way. It connects to the address it
+was downloaded from, but Koder cannot update it: the settings say when it is
+out of date, and you download it again. File uploads do not work from
+another computer, because that Chrome cannot read Koder's files.
+
+Chrome shows a "started debugging this browser" bar while Koder controls a
+tab, and the extension cannot reach `chrome://` pages.
 
 Without the extension, `auto` uses remote debugging, in Chrome 144 and newer:
 allow it once at `chrome://inspect/#remote-debugging`, and Chrome then asks you

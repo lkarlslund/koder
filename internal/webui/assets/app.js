@@ -7279,6 +7279,9 @@ function timeoutLabel(value) {
 		  if (ext.info?.last_error) return 'Not connected: ' + ext.info.last_error + '.';
 		  return ext.seen ? 'Not connected. Koder waits up to 40 seconds for it when a chat opens a tab.' : 'Not installed yet.';
 		},
+		async copyBrowserExtensionFolder() {
+		  try { await navigator.clipboard.writeText(this.browserExtension?.install_dir || ''); this.showToast('Folder copied'); } catch (_) { this.showToast('Could not copy the folder'); }
+		},
 		async copyBrowserExtensionToken() {
 		  try { await navigator.clipboard.writeText(this.browserExtension?.token || ''); this.showToast('Pairing token copied'); } catch (_) { this.showToast('Could not copy the token'); }
 		},

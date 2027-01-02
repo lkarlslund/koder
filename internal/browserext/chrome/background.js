@@ -35,23 +35,35 @@ function saveTabs() {
 
 async function settings() {
   const stored = await chrome.storage.local.get({ koderURL: "", token: "" });
-  if (stored.koderURL && stored.token) {
-    return stored;
-  }
-  // A copy downloaded from Koder carries its address and pairing token.
+  // A copy from Koder carries its address and pairing token, and says
+  // whether it is the copy Koder keeps up to date.
+  let bundled = {};
   try {
     const response = await fetch(chrome.runtime.getURL("config.json"));
     if (response.ok) {
-      const bundled = await response.json();
-      return {
-        koderURL: stored.koderURL || bundled.koderURL || "",
-        token: stored.token || bundled.token || "",
-      };
+      bundled = await response.json();
     }
   } catch (_) {
     // No bundled settings.
   }
-  return stored;
+  return {
+    koderURL: stored.koderURL || bundled.koderURL || "",
+    token: stored.token || bundled.token || "",
+    managed: bundled.managed === true,
+  };
+}
+
+// Koder rewrites its own copy of the extension when it is upgraded, and
+// asks a copy running older files to reload them. It reloads once for each
+// build Koder asks for, so a copy whose folder Koder does not update keeps
+// working instead of reloading over and over.
+async function update(build) {
+  const { updateTried } = await chrome.storage.local.get({ updateTried: "" });
+  if (!build || updateTried === build) {
+    return;
+  }
+  await chrome.storage.local.set({ updateTried: build });
+  chrome.runtime.reload();
 }
 
 function socketURL(koderURL) {
@@ -67,7 +79,7 @@ async function connect() {
   if (socket || reconnectTimer) {
     return;
   }
-  const { koderURL, token } = await settings();
+  const { koderURL, token, managed } = await settings();
   if (!koderURL || !token) {
     setState(false, "Set Koder's address and pairing token in the extension's options.");
     return;
@@ -86,6 +98,8 @@ async function connect() {
       token,
       protocol: PROTOCOL_VERSION,
       version: chrome.runtime.getManifest().version,
+      build: chrome.runtime.getManifest().version_name || "",
+      managed,
       userAgent: navigator.userAgent,
     });
   };
@@ -94,6 +108,10 @@ async function connect() {
     try {
       data = JSON.parse(message.data);
     } catch (_) {
+      return;
+    }
+    if (data.type === "update") {
+      update(data.build);
       return;
     }
     if (data.type === "welcome") {
@@ -335,7 +353,13 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   return false;
 });
 
-// An alarm wakes a stopped service worker so it reconnects.
+// Chrome starts an extension's service worker only for an event it
+// listens to: these start it when Chrome starts and when the extension is
+// installed, updated or reloaded, and an alarm wakes a stopped one so it
+// reconnects. Chrome may clear alarms on those occasions, so each start
+// sets it again.
+chrome.runtime.onStartup.addListener(() => {});
+chrome.runtime.onInstalled.addListener(() => {});
 chrome.alarms.create("koder-connect", { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "koder-connect") {

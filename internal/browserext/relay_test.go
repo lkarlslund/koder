@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -238,7 +240,7 @@ func TestDownloadedExtensionCarriesKodersAddressAndToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := map[string]bool{}
-	var config map[string]string
+	var config map[string]any
 	for _, file := range archive.File {
 		names[file.Name] = true
 		if file.Name == "koder-chrome/config.json" {
@@ -252,7 +254,7 @@ func TestDownloadedExtensionCarriesKodersAddressAndToken(t *testing.T) {
 			t.Errorf("%s missing from %v", want, names)
 		}
 	}
-	if config["koderURL"] != "http://koder.test:7979" || config["token"] != "secret-token" {
+	if config["koderURL"] != "http://koder.test:7979" || config["token"] != "secret-token" || config["managed"] != false {
 		t.Fatalf("config.json = %v", config)
 	}
 }
@@ -266,5 +268,117 @@ func TestPairingTokenIsKept(t *testing.T) {
 	second, err := LoadToken(dir)
 	if err != nil || second != first {
 		t.Fatalf("second load %q, %v; want %q", second, err, first)
+	}
+}
+
+// helloAs connects as a copy of the extension of the given build and
+// returns the messages Koder sends until its welcome.
+func helloAs(t *testing.T, serverURL, build string, managed bool) []map[string]any {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(serverURL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	if err := wsjson.Write(ctx, conn, map[string]any{"type": "hello", "token": "tok", "protocol": ProtocolVersion, "version": "1.0.0", "build": build, "managed": managed}); err != nil {
+		t.Fatal(err)
+	}
+	var messages []map[string]any
+	for {
+		var message map[string]any
+		if err := wsjson.Read(ctx, conn, &message); err != nil {
+			t.Fatalf("after %v: %v", messages, err)
+		}
+		messages = append(messages, message)
+		if message["type"] == "welcome" {
+			return messages
+		}
+	}
+}
+
+// Koder asks its own copy of the extension to reload when it runs older
+// files, and only tells about a downloaded copy, which it cannot update.
+func TestOlderExtensionsAreAskedToUpdateOnlyWhenKoderCan(t *testing.T) {
+	relay := New(func() string { return "tok" })
+	server := httptest.NewServer(relay)
+	defer server.Close()
+
+	for _, c := range []struct {
+		name     string
+		build    string
+		managed  bool
+		update   bool
+		outdated bool
+	}{
+		{"Koder's current copy", Build(), true, false, false},
+		{"Koder's older copy", "000000000000", true, true, true},
+		{"an older download", "000000000000", false, false, true},
+		{"a current download", Build(), false, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			messages := helloAs(t, server.URL, c.build, c.managed)
+			update := len(messages) == 2 && messages[0]["type"] == "update" && messages[0]["build"] == Build()
+			if update != c.update || (!c.update && len(messages) != 1) {
+				t.Fatalf("Koder sent %v", messages)
+			}
+			deadline := time.Now().Add(5 * time.Second)
+			for relay.Info().Build != c.build || relay.Info().Managed != c.managed {
+				if time.Now().After(deadline) {
+					t.Fatalf("info = %+v", relay.Info())
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if info := relay.Info(); info.Outdated != c.outdated {
+				t.Fatalf("outdated = %v, want %v", info.Outdated, c.outdated)
+			}
+		})
+	}
+}
+
+// Koder's own copy carries the build in its manifest and is rewritten
+// whole: files an older Koder wrote and this one does not are removed.
+func TestKoderKeepsItsOwnCopyOfTheExtension(t *testing.T) {
+	dir := t.TempDir()
+	relay, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installDir := relay.InstallDir()
+	if err := os.MkdirAll(installDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(installDir, "old.js")
+	if err := os.WriteFile(stale, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := relay.Install("http://127.0.0.1:7979"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("a file an older Koder wrote is still there: %v", err)
+	}
+	var manifest struct {
+		Version     string `json:"version"`
+		VersionName string `json:"version_name"`
+	}
+	raw, err := os.ReadFile(filepath.Join(installDir, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil || manifest.VersionName != Build() || manifest.Version == "" {
+		t.Fatalf("manifest = %+v, %v", manifest, err)
+	}
+	var config map[string]any
+	raw, err = os.ReadFile(filepath.Join(installDir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &config); err != nil || config["koderURL"] != "http://127.0.0.1:7979" || config["token"] != relay.Token() || config["managed"] != true {
+		t.Fatalf("config = %v, %v", config, err)
+	}
+	if _, err := os.Stat(filepath.Join(installDir, "background.js")); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -27,6 +27,17 @@ type Browser struct {
 	// and serves next at the same address, where the extension must find
 	// it again.
 	RestartKoder func(next *browserext.Relay)
+	// ExtensionDir is the folder Chromium loaded the extension from, as
+	// Koder's own copy that it keeps up to date.
+	ExtensionDir string
+	// KoderURL is the address the extension connects to.
+	KoderURL string
+	// RestartChrome quits Chromium and starts it again with the same
+	// profile, and waits for the extension to connect to Koder again. It
+	// reports whether the extension did.
+	// The extension is loaded again, so this does not show that a copy
+	// kept in the profile wakes at startup.
+	RestartChrome func() bool
 }
 
 // Chromium starts Chromium with its own throwaway profile and the extension
@@ -35,7 +46,7 @@ type Browser struct {
 // set. Branded Chrome no longer loads extensions from the command line;
 // Chromium does, so it runs Chromium, or KODER_EXTENSION_CHROMIUM.
 // startURL is the tab Chromium opens with, standing for the user's own tab.
-func Chromium(t *testing.T, relay *browserext.Relay, startURL string) Browser {
+func Chromium(t *testing.T, relay *browserext.Relay, startURL string) *Browser {
 	t.Helper()
 	if os.Getenv("KODER_BROWSER_TEST") == "" {
 		t.Skip("set KODER_BROWSER_TEST=1 to run the Chromium extension test")
@@ -74,68 +85,101 @@ func Chromium(t *testing.T, relay *browserext.Relay, startURL string) Browser {
 		}
 	})
 	extDir := filepath.Join(root, "extension")
-	if err := browserext.WriteDir(extDir, koderURL, Token); err != nil {
+	if err := browserext.WriteDir(extDir, koderURL, Token, true); err != nil {
+		t.Fatal(err)
+	}
+	// Loading an unpacked extension takes Developer mode, and without it
+	// Chrome disables the extension when it reloads.
+	profile := filepath.Join(root, "profile")
+	if err := os.MkdirAll(filepath.Join(profile, "Default"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(profile, "Default", "Preferences"), []byte(`{"extensions":{"ui":{"developer_mode":true}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// Branded Chrome ignores --load-extension; it loads an unpacked
-	// extension only when asked over a DevTools pipe.
+	// extension only when asked over a DevTools pipe. Neither keeps an
+	// extension loaded that way in the profile, as Load unpacked does, so
+	// each start loads it again.
 	branded := strings.Contains(filepath.Base(executable), "google-chrome")
-	args := []string{
-		"--user-data-dir=" + filepath.Join(root, "profile"),
-		"--no-first-run", "--no-default-browser-check", "--disable-sync",
-		"--no-sandbox", "--disable-dev-shm-usage", "--disable-popup-blocking",
-		"--remote-debugging-port=0",
-	}
-	if branded {
-		args = append(args, "--remote-debugging-pipe", "--enable-unsafe-extension-debugging")
-	} else {
-		args = append(args, "--load-extension="+extDir, "--disable-extensions-except="+extDir)
-	}
-	if os.Getenv("KODER_EXTENSION_HEADED") == "" {
-		args = append(args, "--headless=new")
-	}
-	if startURL == "" {
-		startURL = "about:blank"
-	}
-	args = append(args, startURL)
-	cmd := exec.Command(executable, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if os.Getenv("KODER_EXTENSION_CHROME_LOG") != "" {
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	}
-	var pipe *devtoolsPipe
-	if branded {
-		var err error
-		pipe, err = newDevtoolsPipe(cmd)
-		if err != nil {
+	var stop func(graceful bool)
+	launch := func() {
+		t.Helper()
+		_ = os.Remove(filepath.Join(profile, "DevToolsActivePort"))
+		args := []string{
+			"--user-data-dir=" + profile,
+			"--no-first-run", "--no-default-browser-check", "--disable-sync",
+			"--no-sandbox", "--disable-dev-shm-usage", "--disable-popup-blocking",
+			"--remote-debugging-port=0",
+		}
+		if branded {
+			args = append(args, "--remote-debugging-pipe", "--enable-unsafe-extension-debugging")
+		} else if !branded {
+			args = append(args, "--load-extension="+extDir, "--disable-extensions-except="+extDir)
+		}
+		if os.Getenv("KODER_EXTENSION_HEADED") == "" {
+			args = append(args, "--headless=new")
+		}
+		if startURL == "" {
+			startURL = "about:blank"
+		}
+		args = append(args, startURL)
+		cmd := exec.Command(executable, args...)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		if os.Getenv("KODER_EXTENSION_CHROME_LOG") != "" {
+			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		}
+		var pipe *devtoolsPipe
+		if branded {
+			var err error
+			if pipe, err = newDevtoolsPipe(cmd); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		_, _ = cmd.Process.Wait()
-	})
-	if pipe != nil {
-		pipe.started()
-		if err := pipe.loadUnpacked(extDir); err != nil {
-			t.Fatalf("load the extension into Chrome: %v", err)
+		stop = func(graceful bool) {
+			if graceful {
+				// Chrome saves its profile when it is asked to quit.
+				_ = cmd.Process.Signal(syscall.SIGTERM)
+				exited := make(chan struct{})
+				go func() { _, _ = cmd.Process.Wait(); close(exited) }()
+				select {
+				case <-exited:
+				case <-time.After(10 * time.Second):
+				}
+			}
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			_, _ = cmd.Process.Wait()
+			if pipe != nil {
+				_ = pipe.toChrome.Close()
+			}
 		}
-		// Chrome quits when its end of the pipe closes, which would happen
-		// when the files are collected.
-		t.Cleanup(func() { _ = pipe.toChrome.Close() })
-	}
-	deadline := time.Now().Add(30 * time.Second)
-	for !relay.Info().Connected {
-		if time.Now().After(deadline) {
-			t.Fatalf("the extension did not connect: %+v", relay.Info())
+		if pipe != nil {
+			pipe.started()
+			if err := pipe.loadUnpacked(extDir); err != nil {
+				t.Fatalf("load the extension into Chrome: %v", err)
+			}
 		}
-		time.Sleep(100 * time.Millisecond)
+	}
+	launch()
+	t.Cleanup(func() { stop(false) })
+	waitConnected := func(relay *browserext.Relay) bool {
+		deadline := time.Now().Add(30 * time.Second)
+		for !relay.Info().Connected {
+			if time.Now().After(deadline) {
+				return false
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		return true
+	}
+	if !waitConnected(relay) {
+		t.Fatalf("the extension did not connect: %+v", relay.Info())
 	}
 	current := relay
-	browser := Browser{RestartKoder: func(next *browserext.Relay) {
+	browser := Browser{ExtensionDir: extDir, KoderURL: koderURL, RestartKoder: func(next *browserext.Relay) {
 		t.Helper()
 		// Closing the server leaves its WebSockets open; a Koder that
 		// exits closes them.
@@ -156,15 +200,32 @@ func Chromium(t *testing.T, relay *browserext.Relay, startURL string) Browser {
 		server = &http.Server{Handler: next}
 		go func() { _ = server.Serve(listener) }()
 	}}
-	for browser.DevToolsPort == "" {
-		data, err := os.ReadFile(filepath.Join(root, "profile", "DevToolsActivePort"))
-		if err == nil {
-			browser.DevToolsPort, _, _ = strings.Cut(string(data), "\n")
+	devToolsPort := func() string {
+		t.Helper()
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			data, err := os.ReadFile(filepath.Join(profile, "DevToolsActivePort"))
+			if port, _, _ := strings.Cut(string(data), "\n"); err == nil && port != "" {
+				return port
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("Chromium did not write DevToolsActivePort")
+			}
+			time.Sleep(50 * time.Millisecond)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("Chromium did not write DevToolsActivePort")
-		}
-		time.Sleep(50 * time.Millisecond)
 	}
-	return browser
+	browser.DevToolsPort = devToolsPort()
+	browser.RestartChrome = func() bool {
+		t.Helper()
+		relay := current
+		stop(true)
+		for deadline := time.Now().Add(10 * time.Second); relay.Info().Connected && time.Now().Before(deadline); {
+			time.Sleep(50 * time.Millisecond)
+		}
+		launch()
+		connected := waitConnected(relay)
+		browser.DevToolsPort = devToolsPort()
+		return connected
+	}
+	return &browser
 }

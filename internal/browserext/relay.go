@@ -28,6 +28,10 @@ type Relay struct {
 	// seenPath is a file that exists once an extension has connected, so a
 	// restarted Koder knows to wait for it to come back.
 	seenPath string
+	// installDir is the folder of Koder's own copy of the extension.
+	installDir string
+	// build is the extension build this Koder carries; see Build.
+	build string
 	// trace, when set, sees every message between the relay and its two
 	// sides; tests use it.
 	trace func(direction string, message any)
@@ -90,7 +94,7 @@ type cdpError struct {
 
 // New returns a relay that accepts an extension presenting token().
 func New(token func() string) *Relay {
-	return &Relay{token: token, tabs: map[int]*tab{}, sessions: map[string]*session{}}
+	return &Relay{token: token, build: Build(), tabs: map[int]*tab{}, sessions: map[string]*session{}}
 }
 
 // Open returns a relay that keeps its pairing token, and whether an
@@ -102,7 +106,24 @@ func Open(stateDir string) (*Relay, error) {
 	}
 	r := New(func() string { return token })
 	r.seenPath = filepath.Join(stateDir, "browser-extension-seen")
+	r.installDir = filepath.Join(stateDir, "chrome-extension")
 	return r, nil
+}
+
+// InstallDir returns the folder of Koder's own copy of the extension, for
+// Chrome on the same computer to load unpacked, or "" if there is none.
+func (r *Relay) InstallDir() string {
+	return r.installDir
+}
+
+// Install writes Koder's own copy of the extension into InstallDir, set to
+// connect to koderURL. Koder calls it when it starts, so a copy Chrome
+// loaded from there picks up a new Koder's extension when it reloads.
+func (r *Relay) Install(koderURL string) error {
+	if r.installDir == "" {
+		return errors.New("Koder keeps no copy of the extension")
+	}
+	return WriteDir(r.installDir, koderURL, r.token(), true)
 }
 
 // Token returns the pairing token the extension must present.

@@ -18,9 +18,10 @@ import (
 )
 
 // With the user's Chrome on, the browser settings offer Koder's Chrome
-// extension: a download set up to connect back, the steps to install it,
-// and its pairing token. Once an extension connects, the panel says so
-// without a reload.
+// extension: Koder's own copy, which it keeps up to date, for Chrome on
+// this computer, a download set up to connect back for another, and the
+// pairing token. Once an extension connects, the panel says so without a
+// reload, and says when that copy is older than Koder's.
 func TestBrowserSettingsOfferTheChromeExtension(t *testing.T) {
 	chromium := chromiumForTest(t)
 	ctrl := newTestController(t)
@@ -37,7 +38,7 @@ func TestBrowserSettingsOfferTheChromeExtension(t *testing.T) {
 
 	const app = `document.documentElement._x_dataStack[0]`
 	const visible = `(selector => { const el = document.querySelector(selector); return !!el && !!el.offsetParent; })`
-	var state string
+	var state, folder string
 	var steps bool
 	var download map[string]any
 	if err := chromedp.Run(ctx,
@@ -59,13 +60,18 @@ func TestBrowserSettingsOfferTheChromeExtension(t *testing.T) {
 		chromedp.Click(`label.toggle-switch:has(> #settings-browser-user-chrome-enabled)`, chromedp.ByQuery),
 		chromedp.Poll(visible+`('[data-browser-extension]')`, nil),
 		chromedp.Poll(`document.querySelector('[data-browser-extension-state]').textContent.trim() === 'Not installed yet.'`, nil),
-		chromedp.Evaluate(visible+`('.browser-extension-steps')`, &steps),
+		chromedp.Poll(visible+`('[data-browser-extension-folder]')`, nil),
+		chromedp.Value(`[data-browser-extension-folder]`, &folder, chromedp.ByQuery),
 		chromedp.Evaluate(`fetch(document.querySelector('[data-browser-extension-download]').href).then(async r => ({status: r.status, type: r.headers.get('content-type'), size: (await r.arrayBuffer()).byteLength}))`, &download, func(p *cdpruntime.EvaluateParams) *cdpruntime.EvaluateParams { return p.WithAwaitPromise(true) }),
 	); err != nil {
 		t.Fatalf("turn on the user's Chrome: %v", err)
 	}
-	if !steps {
-		t.Error("the install steps are hidden before the extension connects")
+	relay := ctrl.BrowserExtension()
+	if folder == "" || folder != relay.InstallDir() {
+		t.Fatalf("folder = %q, want %q", folder, relay.InstallDir())
+	}
+	if _, err := os.Stat(filepath.Join(folder, "manifest.json")); err != nil {
+		t.Fatalf("Koder did not write its copy of the extension: %v", err)
 	}
 	if download["status"] != float64(200) || download["type"] != "application/zip" || download["size"].(float64) < 1000 {
 		t.Fatalf("download = %v", download)
@@ -88,8 +94,8 @@ func TestBrowserSettingsOfferTheChromeExtension(t *testing.T) {
 	}
 	shots("browser-extension-not-installed")
 
-	// An extension connects with the token; the panel notices by itself.
-	relay := ctrl.BrowserExtension()
+	// An older downloaded copy connects with the token; the panel notices
+	// by itself, and says the copy is out of date.
 	dialCtx, cancelDial := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelDial()
 	conn, _, err := websocket.Dial(dialCtx, "ws"+strings.TrimPrefix(server.URL(), "http")+"/api/browser-extension", nil)
@@ -97,7 +103,7 @@ func TestBrowserSettingsOfferTheChromeExtension(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close(websocket.StatusNormalClosure, "")
-	if err := wsjson.Write(dialCtx, conn, map[string]any{"type": "hello", "token": relay.Token(), "protocol": browserext.ProtocolVersion, "version": "1.0.0", "userAgent": "Mozilla/5.0 Chrome/157.0.8103.78 Safari/537.36"}); err != nil {
+	if err := wsjson.Write(dialCtx, conn, map[string]any{"type": "hello", "token": relay.Token(), "protocol": browserext.ProtocolVersion, "version": "1.0.0", "build": "000000000000", "managed": false, "userAgent": "Mozilla/5.0 Chrome/157.0.8103.78 Safari/537.36"}); err != nil {
 		t.Fatal(err)
 	}
 	var welcome map[string]any
@@ -114,13 +120,13 @@ func TestBrowserSettingsOfferTheChromeExtension(t *testing.T) {
 	}()
 	if err := chromedp.Run(ctx,
 		chromedp.Poll(`document.querySelector('[data-browser-extension-state]').textContent.trim() === 'Connected to Chrome 157.0.8103.78.'`, nil, chromedp.WithPollingTimeout(10*time.Second)),
-		chromedp.Evaluate(visible+`('.browser-extension-steps')`, &steps),
-		chromedp.Text(`[data-browser-extension-state]`, &state, chromedp.ByQuery),
+		chromedp.Evaluate(visible+`('[data-browser-extension-outdated]')`, &steps),
+		chromedp.Text(`[data-browser-extension-outdated]`, &state, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("connected state: %v", err)
 	}
-	if steps {
-		t.Error("the install steps still show after the extension connected")
+	if !steps || !strings.Contains(state, "cannot update itself") {
+		t.Errorf("outdated notice: shown %v, %q", steps, state)
 	}
 	shots("browser-extension-connected")
 }

@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -163,6 +164,11 @@ func Start(ctx context.Context, controller *app.Controller, options Options) (*S
 		debugServer := debugsrv.NewServer(controller, s.debug)
 		debugServer.Register(mux)
 	}
+	if relay := controller.BrowserExtension(); relay != nil && relay.InstallDir() != "" {
+		if err := relay.Install(localURL(listener.Addr())); err != nil {
+			slog.Warn("could not write Koder's copy of the Chrome extension", "dir", relay.InstallDir(), "error", err)
+		}
+	}
 	s.server = &http.Server{
 		Handler: mux, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second,
 		MaxHeaderBytes: 64 << 10,
@@ -236,6 +242,20 @@ func (s *Server) handleOfferedFile(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeContent(w, r, record.Name, info.ModTime(), file)
+}
+
+// localURL is the address a browser on this computer reaches the server
+// at: the loopback address when it listens on every interface.
+func localURL(addr net.Addr) string {
+	tcp, ok := addr.(*net.TCPAddr)
+	if !ok {
+		return "http://" + addr.String()
+	}
+	host := tcp.IP
+	if host == nil || host.IsUnspecified() {
+		host = net.IPv4(127, 0, 0, 1)
+	}
+	return "http://" + net.JoinHostPort(host.String(), strconv.Itoa(tcp.Port))
 }
 
 // Addr returns the resolved server bind address.
@@ -1607,7 +1627,7 @@ func (s *Server) handleRPC(ctx context.Context, clientID string, method string, 
 		if relay == nil {
 			return nil, errors.New("Koder's Chrome extension is unavailable")
 		}
-		return map[string]any{"info": relay.Info(), "token": relay.Token(), "seen": relay.Seen()}, nil
+		return map[string]any{"info": relay.Info(), "token": relay.Token(), "seen": relay.Seen(), "install_dir": relay.InstallDir(), "build": browserext.Build()}, nil
 	case "browser_tabs":
 		status, tabs, err := s.controller.BrowserTabs(ctx, s.appSelection(clientID))
 		if err != nil {

@@ -50,8 +50,15 @@ const (
 
 // Info describes the connected extension.
 type Info struct {
-	Connected   bool      `json:"connected"`
-	Version     string    `json:"version,omitempty"`
+	Connected bool   `json:"connected"`
+	Version   string `json:"version,omitempty"`
+	// Build is the build of the extension's files; see Build.
+	Build string `json:"build,omitempty"`
+	// Managed reports a copy Koder keeps up to date itself.
+	Managed bool `json:"managed,omitempty"`
+	// Outdated reports a copy older than this Koder's that Koder could not
+	// update: a downloaded one, or Koder's own that did not reload.
+	Outdated    bool      `json:"outdated,omitempty"`
 	UserAgent   string    `json:"user_agent,omitempty"`
 	ConnectedAt time.Time `json:"connected_at,omitzero"`
 	// LastError says why the last extension that tried could not connect.
@@ -90,6 +97,8 @@ type hello struct {
 	Token     string `json:"token"`
 	Protocol  int    `json:"protocol"`
 	Version   string `json:"version"`
+	Build     string `json:"build"`
+	Managed   bool   `json:"managed"`
 	UserAgent string `json:"userAgent"`
 }
 
@@ -219,6 +228,18 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		_ = conn.Close(websocket.StatusPolicyViolation, "The pairing token is wrong. Copy it from Koder's browser settings.")
 		return
 	}
+	// Koder's own copy of the extension is rewritten when Koder is
+	// upgraded; an older one connecting has not reloaded its files yet.
+	// It asks once per build, so a copy loaded from elsewhere does not
+	// reload over and over.
+	update := greeting.Managed && greeting.Build != r.build
+	if update {
+		if err := wsjson.Write(req.Context(), conn, map[string]any{"type": "update", "build": r.build}); err != nil {
+			_ = conn.Close(websocket.StatusInternalError, "")
+			return
+		}
+		slog.Info("asked Chrome extension to reload its updated files", "from", greeting.Build, "to", r.build)
+	}
 	if greeting.Protocol != ProtocolVersion {
 		r.setLastError(fmt.Sprintf("the extension speaks protocol %d, Koder %d; download the extension again from Koder", greeting.Protocol, ProtocolVersion))
 		_ = conn.Close(websocket.StatusPolicyViolation, "This copy of the extension does not match Koder. Download it again from Koder's browser settings.")
@@ -228,14 +249,17 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		conn:    conn,
 		pending: map[int64]func(extReply){},
 		done:    make(chan struct{}),
-		info:    Info{Connected: true, Version: greeting.Version, UserAgent: greeting.UserAgent, ConnectedAt: time.Now().UTC()},
+		info: Info{
+			Connected: true, Version: greeting.Version, Build: greeting.Build, Managed: greeting.Managed,
+			Outdated: greeting.Build != r.build, UserAgent: greeting.UserAgent, ConnectedAt: time.Now().UTC(),
+		},
 	}
 	if err := wsjson.Write(req.Context(), conn, map[string]any{"type": "welcome", "protocol": ProtocolVersion}); err != nil {
 		_ = conn.Close(websocket.StatusInternalError, "")
 		return
 	}
 	r.attachExtension(ext)
-	slog.Info("Chrome extension connected", "version", greeting.Version, "user_agent", greeting.UserAgent)
+	slog.Info("Chrome extension connected", "version", greeting.Version, "build", greeting.Build, "managed", greeting.Managed, "user_agent", greeting.UserAgent)
 	r.readExtension(req.Context(), ext)
 	r.detachExtension(ext)
 	slog.Info("Chrome extension disconnected")
